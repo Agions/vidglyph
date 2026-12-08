@@ -234,7 +234,9 @@ export class TauriBridge {
   }
 
   /** 检查/下载本地 OCR 模型（当前返回当前模型状态） */
-  public static async downloadNativeOcrModels(): Promise<NativeOcrStatus> {
+  public static async downloadNativeOcrModels(
+    _onProgress?: (payload: { modelName: string; status: string; percent: number; error?: string }) => void,
+  ): Promise<NativeOcrStatus> {
     if (!this.isTauriEnv()) {
       return { ready: false, detExists: false, recExists: false, modelDir: '' }
     }

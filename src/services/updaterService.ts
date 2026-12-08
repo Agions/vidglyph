@@ -70,9 +70,9 @@ export class UpdaterService {
         let total = 0;
         await updateObj.downloadAndInstall((event: DownloadEvent) => {
           if (event.event === 'Started') {
-            total = event.data.contentLength || 0;
+            total = event.data?.contentLength || 0;
           } else if (event.event === 'Progress') {
-            downloaded += event.data.chunkLength || 0;
+            downloaded += event.data?.chunkLength || 0;
             onProgress?.(downloaded, total);
           }
         });

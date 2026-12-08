@@ -65,7 +65,7 @@ const es2022Globals = {
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'src-tauri/**', '*.config.js'],
+    ignores: ['dist/**', 'node_modules/**', 'src/bindings/**', '*.config.js'],
   },
   // Vue plugin (needed for rules)
   { plugins: { vue: pluginVue } },

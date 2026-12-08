@@ -18,9 +18,10 @@
     "noImplicitReturns": true,
     "paths": {
       "@/*": ["./src/*"],
-      "@wailsio/runtime": ["/Users/zfkc/go/pkg/mod/github.com/wailsapp/wails/v3@v3.0.0-beta.6/internal/runtime/desktop/@wailsio/runtime/src/index.ts"]
+      "@wailsio/runtime": ["./src/bindings/runtime/index.ts"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"],
+  "exclude": ["src/bindings/**"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }
