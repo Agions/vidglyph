@@ -4,7 +4,7 @@ export default defineConfig({
   title: 'VidGlyph · 字映',
   description: '本地优先的 Go 原生视频硬字幕光学解析与多轨精编工坊',
   lang: 'zh-CN',
-  base: process.env.GITHUB_ACTIONS ? '/VidGlyph/' : '/',
+  base: process.env.GITHUB_ACTIONS ? '/vidglyph/' : '/',
   cleanUrls: true,
   appearance: 'dark',
 
@@ -66,7 +66,7 @@ export default defineConfig({
     },
 
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/Agions/VidGlyph' },
+      { icon: 'github', link: 'https://github.com/Agions/vidglyph' },
     ],
 
     footer: {
@@ -75,7 +75,7 @@ export default defineConfig({
     },
 
     editLink: {
-      pattern: 'https://github.com/Agions/VidGlyph/edit/main/docs/:path',
+      pattern: 'https://github.com/Agions/vidglyph/edit/main/docs/:path',
       text: '在 GitHub 上编辑此页',
     },
   },
