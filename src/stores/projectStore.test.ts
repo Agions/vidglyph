@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useProjectStore } from './projectStore'
 import { useSubtitleStore } from './subtitleStore'
-import { TauriBridge } from '@/services'
+import { NativeBridge } from '@/services'
 
 describe('useProjectStore', () => {
   beforeEach(() => {
@@ -11,7 +11,7 @@ describe('useProjectStore', () => {
   })
 
   it('未导入视频时无法保存工程并抛错', async () => {
-    vi.spyOn(TauriBridge, 'isTauriEnv').mockReturnValue(true)
+    vi.spyOn(NativeBridge, 'isDesktopEnv').mockReturnValue(true)
     const projectStore = useProjectStore()
     const subtitleStore = useSubtitleStore()
 
@@ -22,9 +22,9 @@ describe('useProjectStore', () => {
   })
 
   it('桌面端正常保存工程并生成 ID 与项目名称', async () => {
-    vi.spyOn(TauriBridge, 'isTauriEnv').mockReturnValue(true)
-    vi.spyOn(TauriBridge, 'dbSaveProject').mockResolvedValue('test_proj_1')
-    vi.spyOn(TauriBridge, 'dbListProjects').mockResolvedValue([])
+    vi.spyOn(NativeBridge, 'isDesktopEnv').mockReturnValue(true)
+    vi.spyOn(NativeBridge, 'dbSaveProject').mockResolvedValue('test_proj_1')
+    vi.spyOn(NativeBridge, 'dbListProjects').mockResolvedValue([])
 
     const projectStore = useProjectStore()
     const subtitleStore = useSubtitleStore()
@@ -44,12 +44,12 @@ describe('useProjectStore', () => {
     const savedId = await projectStore.saveCurrentProject('我的字幕项目')
     expect(savedId).toBeDefined()
     expect(projectStore.currentProjectName).toBe('我的字幕项目')
-    expect(TauriBridge.dbSaveProject).toHaveBeenCalledTimes(1)
+    expect(NativeBridge.dbSaveProject).toHaveBeenCalledTimes(1)
   })
 
   it('加载工程时完整还原视频选区与字幕条目', async () => {
-    vi.spyOn(TauriBridge, 'isTauriEnv').mockReturnValue(true)
-    vi.spyOn(TauriBridge, 'dbLoadProject').mockResolvedValue({
+    vi.spyOn(NativeBridge, 'isDesktopEnv').mockReturnValue(true)
+    vi.spyOn(NativeBridge, 'dbLoadProject').mockResolvedValue({
       project: {
         id: 'proj_loaded',
         name: '已保存的项目',
@@ -90,9 +90,9 @@ describe('useProjectStore', () => {
   })
 
   it('删除当前选定工程时重置当前工程名称', async () => {
-    vi.spyOn(TauriBridge, 'isTauriEnv').mockReturnValue(true)
-    vi.spyOn(TauriBridge, 'dbDeleteProject').mockResolvedValue()
-    vi.spyOn(TauriBridge, 'dbListProjects').mockResolvedValue([])
+    vi.spyOn(NativeBridge, 'isDesktopEnv').mockReturnValue(true)
+    vi.spyOn(NativeBridge, 'dbDeleteProject').mockResolvedValue()
+    vi.spyOn(NativeBridge, 'dbListProjects').mockResolvedValue([])
 
     const projectStore = useProjectStore()
     projectStore.currentProjectId = 'proj_to_delete'
@@ -102,6 +102,6 @@ describe('useProjectStore', () => {
 
     expect(projectStore.currentProjectId).toBeNull()
     expect(projectStore.currentProjectName).toBe('未命名项目')
-    expect(TauriBridge.dbDeleteProject).toHaveBeenCalledWith('proj_to_delete')
+    expect(NativeBridge.dbDeleteProject).toHaveBeenCalledWith('proj_to_delete')
   })
 })

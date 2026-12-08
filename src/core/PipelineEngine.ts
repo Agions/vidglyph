@@ -9,7 +9,7 @@
  */
 
 import type { NormalizedROI, OCRItem } from '@/services/ocr/IOCREngine'
-import { TauriBridge } from '@/services/tauriBridge'
+import { NativeBridge } from '@/services/nativeBridge'
 import { AdaptiveEmptyDetector } from '@/utils/detection'
 import { LRUCache } from '@/utils/lru-cache'
 import { logger } from '@/utils/logger'
@@ -94,10 +94,10 @@ export class PipelineEngine implements ExtractionUseCase {
     this.state.setExtracting(true)
     this.state.setProgress(0)
 
-    // 桌面端原生流水线优化路径：当处于 Tauri 桌面端、存在本地文件路径且为本地模式时
+    // 桌面端原生流水线优化路径：当处于 Wails 桌面端、存在本地文件路径且为本地模式时
     const nativePath = this.state.getVideoPath?.()
-    if (TauriBridge.isTauriEnv() && nativePath && config.mode === 'local') {
-      const nativeStatus = await TauriBridge.checkNativeOcrReady().catch(() => null)
+    if (NativeBridge.isDesktopEnv() && nativePath && config.mode === 'local') {
+      const nativeStatus = await NativeBridge.checkNativeOcrReady().catch(() => null)
       if (nativeStatus?.ready) {
         logger.info('Pipeline', `启用 Rust 原生流式硬件加速提取: ${nativePath}`)
         return await this.startNativeExtraction(
@@ -258,8 +258,8 @@ export class PipelineEngine implements ExtractionUseCase {
 
   public cancel(): void {
     this.isCancelRequested = true
-    if (this.currentTaskId && TauriBridge.isTauriEnv()) {
-      TauriBridge.cancelNativePipeline(this.currentTaskId).catch(() => {})
+    if (this.currentTaskId && NativeBridge.isDesktopEnv()) {
+      NativeBridge.cancelNativePipeline(this.currentTaskId).catch(() => {})
     }
   }
 
@@ -289,7 +289,7 @@ export class PipelineEngine implements ExtractionUseCase {
     return new Promise<ExtractionResult>((resolve, reject) => {
       let unlistenFn: (() => void) | null = null
 
-      TauriBridge.startNativePipeline(
+      NativeBridge.startNativePipeline(
         {
           videoPath,
           roi,
@@ -342,7 +342,7 @@ export class PipelineEngine implements ExtractionUseCase {
           this.currentTaskId = taskId
           unlistenFn = unlisten
           if (this.isCancelRequested) {
-            TauriBridge.cancelNativePipeline(taskId).catch(() => {})
+            NativeBridge.cancelNativePipeline(taskId).catch(() => {})
           }
         })
         .catch((err) => {

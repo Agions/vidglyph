@@ -1,7 +1,6 @@
 /**
- * @file tauriBridge.ts
- * @description 桌面端原生 IPC 桥接统一门面（底层已全面迁移至 Wails v3 Go Services）。
- * 保留 `TauriBridge` 导出名以兼容现有领域层、Pinia Store 与单元测试契约。
+ * @file nativeBridge.ts
+ * @description 桌面端原生 IPC 桥接统一门面（底层由 Wails v3 Go Services 驱动）。
  */
 
 import { WailsBridge } from './wailsBridge'
@@ -145,9 +144,9 @@ export interface ProjectDetail {
   subtitles: SubtitleRecord[]
 }
 
-export class TauriBridge {
+export class NativeBridge {
   /** 检测当前应用是否运行在 Wails v3 原生桌面容器中 */
-  public static isTauriEnv(): boolean {
+  public static isDesktopEnv(): boolean {
     return WailsBridge.isWailsEnv()
   }
 
@@ -158,13 +157,13 @@ export class TauriBridge {
 
   /** 调用原生文件选择对话框选择视频文件；取消时返回 null */
   public static async openVideoFileDialog(): Promise<string | null> {
-    if (!this.isTauriEnv()) return null
+    if (!this.isDesktopEnv()) return null
     return await WailsBridge.openVideoFileDialog()
   }
 
   /** 获取视频元数据（时长、分辨率、FPS、编码） */
   public static async getVideoMetadata(filePath: string): Promise<NativeVideoMetadata | null> {
-    if (!this.isTauriEnv()) return null
+    if (!this.isDesktopEnv()) return null
     return await WailsBridge.getVideoMetadata(filePath)
   }
 
@@ -173,7 +172,7 @@ export class TauriBridge {
     filePath: string,
     config: Partial<SceneDetectionConfig> = {},
   ): Promise<SceneChange[]> {
-    if (!this.isTauriEnv()) return []
+    if (!this.isDesktopEnv()) return []
     return await WailsBridge.detectScenes(filePath, { ...DEFAULT_SCENE_CONFIG, ...config })
   }
 
@@ -184,7 +183,7 @@ export class TauriBridge {
     videoWidth: number,
     videoHeight: number,
   ): Promise<DetectedROI> {
-    if (!this.isTauriEnv()) throw new Error('自动定位选区仅在桌面版中可用')
+    if (!this.isDesktopEnv()) throw new Error('自动定位选区仅在桌面版中可用')
     if (!videoWidth || !videoHeight) {
       throw new Error('视频尺寸未知，请等待视频加载完成后再自动定位')
     }
@@ -217,19 +216,19 @@ export class TauriBridge {
     defaultName: string,
     _format: string = 'srt',
   ): Promise<string | null> {
-    if (!this.isTauriEnv()) throw new Error('当前环境不支持原生保存，请使用浏览器下载')
+    if (!this.isDesktopEnv()) throw new Error('当前环境不支持原生保存，请使用浏览器下载')
     return await WailsBridge.saveSubtitlesDialog(content, defaultName)
   }
 
   /** 检查本地原生 ONNX 模型是否已就绪 */
   public static async checkNativeOcrReady(): Promise<NativeOcrStatus | null> {
-    if (!this.isTauriEnv()) return null
+    if (!this.isDesktopEnv()) return null
     return await WailsBridge.checkNativeOcrReady()
   }
 
   /** 取消正在运行的原生提取任务 */
   public static async cancelNativePipeline(taskId: string): Promise<void> {
-    if (!this.isTauriEnv()) return
+    if (!this.isDesktopEnv()) return
     await WailsBridge.cancelNativePipeline(taskId)
   }
 
@@ -237,7 +236,7 @@ export class TauriBridge {
   public static async downloadNativeOcrModels(
     _onProgress?: (payload: { modelName: string; status: string; percent: number; error?: string }) => void,
   ): Promise<NativeOcrStatus> {
-    if (!this.isTauriEnv()) {
+    if (!this.isDesktopEnv()) {
       return { ready: false, detExists: false, recExists: false, modelDir: '' }
     }
     return await WailsBridge.checkNativeOcrReady()
@@ -252,7 +251,7 @@ export class TauriBridge {
       onFinished?: (finished: PipelineFinishedPayload) => void
     } = {},
   ): Promise<{ taskId: string; unlisten: () => void }> {
-    if (!this.isTauriEnv()) {
+    if (!this.isDesktopEnv()) {
       throw new Error('原生提取管道仅在桌面客户端容器中可用')
     }
     return await WailsBridge.startNativePipeline(
@@ -277,67 +276,67 @@ export class TauriBridge {
 
   /** 保存敏感 API 凭据到操作系统原生密钥环 */
   public static async saveSecureCredential(service: string, account: string, secret: string): Promise<void> {
-    if (!this.isTauriEnv()) return
+    if (!this.isDesktopEnv()) return
     await WailsBridge.saveSecureCredential(`${service}:${account}`, secret)
   }
 
   /** 从操作系统原生密钥环读取凭据 */
   public static async getSecureCredential(service: string, account: string): Promise<string | null> {
-    if (!this.isTauriEnv()) return null
+    if (!this.isDesktopEnv()) return null
     return await WailsBridge.getSecureCredential(`${service}:${account}`)
   }
 
   /** 从操作系统原生密钥环抹除凭据 */
   public static async deleteSecureCredential(service: string, account: string): Promise<void> {
-    if (!this.isTauriEnv()) return
+    if (!this.isDesktopEnv()) return
     await WailsBridge.deleteSecureCredential(`${service}:${account}`)
   }
 
   /** 保存或更新完整项目及其字幕集合 */
   public static async dbSaveProject(project: ProjectRecord, subtitles: SubtitleRecord[]): Promise<string> {
-    if (!this.isTauriEnv()) throw new Error('本地持久化仅在桌面客户端支持')
+    if (!this.isDesktopEnv()) throw new Error('本地持久化仅在桌面客户端支持')
     return await WailsBridge.dbSaveProject(project, subtitles)
   }
 
   /** 读取项目详情及其全部字幕条目 */
   public static async dbLoadProject(projectId: string): Promise<ProjectDetail | null> {
-    if (!this.isTauriEnv()) return null
+    if (!this.isDesktopEnv()) return null
     return await WailsBridge.dbLoadProject(projectId)
   }
 
   /** 获取所有已保存的项目列表概要 */
   public static async dbListProjects(): Promise<ProjectRecord[]> {
-    if (!this.isTauriEnv()) return []
+    if (!this.isDesktopEnv()) return []
     return await WailsBridge.dbListProjects()
   }
 
   /** 删除项目及其所有关联字幕 */
   public static async dbDeleteProject(projectId: string): Promise<void> {
-    if (!this.isTauriEnv()) return
+    if (!this.isDesktopEnv()) return
     await WailsBridge.dbDeleteProject(projectId)
   }
 
   /** 保存或更新批处理任务记录 */
   public static async dbSaveBatchTask(task: BatchTaskRecord): Promise<void> {
-    if (!this.isTauriEnv()) return
+    if (!this.isDesktopEnv()) return
     await WailsBridge.dbSaveBatchTask(task)
   }
 
   /** 查询所有批处理任务列表 */
   public static async dbListBatchTasks(): Promise<BatchTaskRecord[]> {
-    if (!this.isTauriEnv()) return []
+    if (!this.isDesktopEnv()) return []
     return await WailsBridge.dbListBatchTasks()
   }
 
   /** 导出独立 .vidglyph 工程包 */
   public static async exportProjectBundle(projectId: string, outputPath: string): Promise<string> {
-    if (!this.isTauriEnv()) throw new Error('工程导出仅在桌面客户端支持')
+    if (!this.isDesktopEnv()) throw new Error('工程导出仅在桌面客户端支持')
     return await WailsBridge.exportProjectBundle(projectId, outputPath)
   }
 
   /** 导入 .vidglyph 工程包 */
   public static async importProjectBundle(bundlePath: string): Promise<ProjectDetail> {
-    if (!this.isTauriEnv()) throw new Error('工程导入仅在桌面客户端支持')
+    if (!this.isDesktopEnv()) throw new Error('工程导入仅在桌面客户端支持')
     const res = await WailsBridge.importProjectBundle(bundlePath)
     if (!res) throw new Error('导入工程包失败')
     return res

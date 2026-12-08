@@ -5,7 +5,7 @@
 
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import { TauriBridge } from '@/services/tauriBridge';
+import { NativeBridge } from '@/services/nativeBridge';
 
 const STORAGE_KEY = 'vidglyph_sec_credentials_v1';
 const SECRET_SALT = 'VidGlyph_Salt_2026_Secure';
@@ -41,9 +41,9 @@ export const useSecurityStore = defineStore('security', () => {
   /** 从系统密钥环或 LocalStorage 加载凭据 */
   async function loadCredentials() {
     // 优先尝试从操作系统安全密钥环加载
-    if (TauriBridge.isTauriEnv()) {
+    if (NativeBridge.isDesktopEnv()) {
       try {
-        const secureKey = await TauriBridge.getSecureCredential(KEYRING_SERVICE, KEYRING_ACCOUNT);
+        const secureKey = await NativeBridge.getSecureCredential(KEYRING_SERVICE, KEYRING_ACCOUNT);
         if (secureKey) {
           apiKey.value = secureKey;
         }
@@ -78,8 +78,8 @@ export const useSecurityStore = defineStore('security', () => {
       cloudEndpoint.value = endpoint.trim();
     }
 
-    if (TauriBridge.isTauriEnv()) {
-      TauriBridge.saveSecureCredential(KEYRING_SERVICE, KEYRING_ACCOUNT, apiKey.value).catch(() => {});
+    if (NativeBridge.isDesktopEnv()) {
+      NativeBridge.saveSecureCredential(KEYRING_SERVICE, KEYRING_ACCOUNT, apiKey.value).catch(() => {});
     }
 
     const payload = {
@@ -94,8 +94,8 @@ export const useSecurityStore = defineStore('security', () => {
   /** 一键抹除并彻底清除所有安全凭据 */
   function clearCredentials() {
     apiKey.value = '';
-    if (TauriBridge.isTauriEnv()) {
-      TauriBridge.deleteSecureCredential(KEYRING_SERVICE, KEYRING_ACCOUNT).catch(() => {});
+    if (NativeBridge.isDesktopEnv()) {
+      NativeBridge.deleteSecureCredential(KEYRING_SERVICE, KEYRING_ACCOUNT).catch(() => {});
     }
     localStorage.removeItem(STORAGE_KEY);
   }

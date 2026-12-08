@@ -5,7 +5,7 @@
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { TauriBridge } from '@/services'
+import { NativeBridge } from '@/services'
 
 export interface BatchItem {
   id: string
@@ -76,10 +76,10 @@ export const useBatchStore = defineStore('batch', () => {
       item.error = undefined
 
       try {
-        if (TauriBridge.isTauriEnv()) {
+        if (NativeBridge.isDesktopEnv()) {
           const defaultRoi = { x: 0.1, y: 0.72, width: 0.8, height: 0.2 }
           await new Promise<void>((resolve, reject) => {
-            TauriBridge.startNativePipeline(
+            NativeBridge.startNativePipeline(
               {
                 videoPath: item.path,
                 roi: defaultRoi,
@@ -144,8 +144,8 @@ export const useBatchStore = defineStore('batch', () => {
 
   function cancelBatch() {
     isCancelRequested.value = true
-    if (currentRunningTaskId && TauriBridge.isTauriEnv()) {
-      void TauriBridge.cancelNativePipeline(currentRunningTaskId)
+    if (currentRunningTaskId && NativeBridge.isDesktopEnv()) {
+      void NativeBridge.cancelNativePipeline(currentRunningTaskId)
     }
   }
 

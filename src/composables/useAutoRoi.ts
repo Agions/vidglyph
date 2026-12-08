@@ -3,7 +3,7 @@
  * @description 自动定位字幕选区。
  *
  * 策略（按优先级）：
- * 1. 桌面端原生检测：`TauriBridge.autoDetectROI`（Rust 边缘轮廓分析，精度更高）；
+ * 1. 桌面端原生检测：`NativeBridge.autoDetectROI`（Go 边缘梯度分析，精度更高）；
  * 2. 本地兜底：抓取当前帧像素，交由 `detectSubtitleBand` 纯算法分析。
  *
  * 两条路径都会做几何校验，只有得到合法选区才写回工作区，避免出现「空选区」把提取结果清空。
@@ -12,7 +12,7 @@
 import { ref } from 'vue'
 import { detectSubtitleBand } from '@/core'
 import type { NormalizedROI } from '@/services/ocr/IOCREngine'
-import { TauriBridge } from '@/services'
+import { NativeBridge } from '@/services'
 import { logger } from '@/utils/logger'
 import { useNotification } from './useNotification'
 
@@ -74,9 +74,9 @@ export function useAutoRoi() {
 
     isDetecting.value = true
     try {
-      if (videoPath && TauriBridge.isTauriEnv()) {
+      if (videoPath && NativeBridge.isDesktopEnv()) {
         try {
-          const detected = await TauriBridge.autoDetectROI(
+          const detected = await NativeBridge.autoDetectROI(
             videoPath,
             timestamp,
             videoElement.videoWidth,

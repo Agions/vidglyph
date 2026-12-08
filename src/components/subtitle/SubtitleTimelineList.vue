@@ -353,7 +353,7 @@ import { SubtitleExporter, type ExportFormat } from '../../utils/SubtitleExporte
 import { filterSubtitleItems, findSubtitleAtTime, type ConfidenceFilter } from '../../utils/subtitleSearch';
 import { getConfidenceHeatmap, getConfidenceLevel } from '../../utils/confidence';
 import CorrectionDiffModal, { type DiffEntry } from './CorrectionDiffModal.vue';
-import { TauriBridge } from '../../services';
+import { NativeBridge } from '../../services';
 import {
   AICorrector,
   filterExportable,
@@ -655,8 +655,8 @@ async function exportAs(format: ExportFormat) {
   const fileName = `${baseName}.${format}`;
 
   try {
-    if (TauriBridge.isTauriEnv()) {
-      const path = await TauriBridge.saveSubtitlesDialog(content, fileName, format);
+    if (NativeBridge.isDesktopEnv()) {
+      const path = await NativeBridge.saveSubtitlesDialog(content, fileName, format);
       if (!path) {
         notifications.info('已取消导出');
         return;

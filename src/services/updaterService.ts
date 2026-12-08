@@ -78,7 +78,7 @@ export class UpdaterService {
         });
         return true;
       } catch (err) {
-        logger.error('UpdaterService', 'Tauri 自动更新下载安装失败', err);
+        logger.error('UpdaterService', '自动更新下载安装失败', err);
         throw err;
       }
     } else {

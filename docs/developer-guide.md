@@ -25,7 +25,7 @@
    ```bash
    wails3 generate bindings -ts -d src/bindings
    ```
-3. 在 `src/services/wailsBridge.ts` 中封装前端调用接口并按需透出到 `src/services/tauriBridge.ts`。
+3. 在 `src/services/wailsBridge.ts` 中封装前端调用接口并按需透出到 `src/services/nativeBridge.ts`。
 4. 运行双端测试验证：
    ```bash
    pnpm test

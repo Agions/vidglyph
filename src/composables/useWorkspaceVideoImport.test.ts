@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { isSupportedVideoFile, useWorkspaceVideoImport } from './useWorkspaceVideoImport'
 import { useSubtitleStore } from '@/stores/subtitleStore'
 
-vi.mock('@/services/tauriBridge', () => ({
-  TauriBridge: { convertPathToAssetUrl: (path: string) => `asset://${path}` },
+vi.mock('@/services/nativeBridge', () => ({
+  NativeBridge: { convertPathToAssetUrl: (path: string) => `asset://${path}` },
 }))
 
 describe('isSupportedVideoFile', () => {

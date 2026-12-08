@@ -5,7 +5,7 @@
  * OCR 实现通过 `OCREngineFactory` + `IOCREngineProvider` 端口注入。
  */
 
-export { TauriBridge } from './tauriBridge'
+export { NativeBridge } from './nativeBridge'
 export { WailsBridge } from './wailsBridge'
 export type {
   DetectedROI,
@@ -22,8 +22,8 @@ export type {
   SubtitleRecord,
   BatchTaskRecord,
   ProjectDetail,
-} from './tauriBridge'
-export { DEFAULT_SCENE_CONFIG } from './tauriBridge'
+} from './nativeBridge'
+export { DEFAULT_SCENE_CONFIG } from './nativeBridge'
 
 export { UpdaterService } from './updaterService'
 export type { UpdateInfo } from './updaterService'

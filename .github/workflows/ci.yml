@@ -64,7 +64,7 @@ jobs:
       - name: Install Linux runtime deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev ffmpeg
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev ffmpeg
 
       - name: Run Go unit tests
         run: go test -mod=mod -v ./internal/...

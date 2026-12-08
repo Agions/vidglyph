@@ -5,7 +5,7 @@
  */
 
 import { useNotification } from '@/composables/useNotification'
-import { TauriBridge } from '@/services'
+import { NativeBridge } from '@/services'
 import { useSubtitleStore } from '@/stores'
 import { logger } from '@/utils/logger'
 
@@ -106,7 +106,7 @@ export function useWorkspaceVideoImport() {
     }
 
     const fileName = path.split(/[\\/]/).pop() || path
-    resetWorkspace({ url: TauriBridge.convertPathToAssetUrl(path), path, fileName })
+    resetWorkspace({ url: NativeBridge.convertPathToAssetUrl(path), path, fileName })
     notifications.success(`已导入 ${fileName}`)
     logger.debug('VideoImport', `导入原生视频 ${path}`)
     return true

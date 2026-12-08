@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useProjectStore, useSubtitleStore } from '@/stores'
 import { useNotification } from '@/composables/useNotification'
-import { TauriBridge } from '@/services'
+import { NativeBridge } from '@/services'
 import { formatTimecode } from '@/utils/subtitle-format'
 
 const props = defineProps<{
@@ -78,7 +78,7 @@ async function onDeleteProject(projectId: string, name: string) {
 async function onExportBundle(projectId: string, defaultName: string) {
   try {
     const defaultFile = `${defaultName.replace(/\s+/g, '_')}.vidglyph`
-    const path = await TauriBridge.saveSubtitlesDialog('', defaultFile, 'vidglyph')
+    const path = await NativeBridge.saveSubtitlesDialog('', defaultFile, 'vidglyph')
     if (!path) return
     await projectStore.exportBundle(path, projectId)
     notifications.success(`已导出工程包至: ${path}`)

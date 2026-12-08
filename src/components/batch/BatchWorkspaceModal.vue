@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { storeToRefs } from 'pinia'
-import { TauriBridge } from '@/services'
+import { NativeBridge } from '@/services'
 import { useBatchStore } from '@/stores'
 import { useNotification } from '@/composables/useNotification'
 
@@ -27,7 +27,7 @@ const processingCount = computed(() => batchQueue.value.filter((i) => i.status =
 const totalSubtitles = computed(() => batchQueue.value.reduce((acc, i) => acc + (i.subtitlesCount || 0), 0))
 
 async function onAddVideos() {
-  const selected = await TauriBridge.openVideoFileDialog()
+  const selected = await NativeBridge.openVideoFileDialog()
   if (!selected) return
 
   if (!batchStore.addItem(selected)) {

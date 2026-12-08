@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useExtractionSettingsStore, useSubtitleStore, useProjectStore } from '../../stores'
-import { TauriBridge } from '../../services'
-import type { NativeOcrStatus } from '../../services/tauriBridge'
+import { NativeBridge } from '../../services'
+import type { NativeOcrStatus } from '../../services/nativeBridge'
 import { useWorkspaceVideoImport } from '../../composables/useWorkspaceVideoImport'
 import { useNotification } from '../../composables/useNotification'
 import { SUPPORTED_LANGUAGES } from '../../core'
@@ -25,7 +25,7 @@ const notifications = useNotification()
 const supportedLanguages = SUPPORTED_LANGUAGES
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
-const isTauri = computed(() => TauriBridge.isTauriEnv())
+const isDesktop = computed(() => NativeBridge.isDesktopEnv())
 const { importVideoFile, importVideoPath } = useWorkspaceVideoImport()
 const isDetectingROI = computed(() => props.isDetectingRoi === true)
 
@@ -44,9 +44,9 @@ const workflowSteps = computed(() => [
 ])
 
 async function checkNativeStatus() {
-  if (isTauri.value) {
+  if (isDesktop.value) {
     try {
-      const status = await TauriBridge.checkNativeOcrReady()
+      const status = await NativeBridge.checkNativeOcrReady()
       if (status) nativeStatus.value = status
     } catch {
       // ignore
@@ -64,7 +64,7 @@ async function onDownloadNativeModels() {
   downloadStatusText.value = '连接节点...'
 
   try {
-    const updated = await TauriBridge.downloadNativeOcrModels((prog) => {
+    const updated = await NativeBridge.downloadNativeOcrModels((prog) => {
       if (prog.status === 'downloading') downloadStatusText.value = `拉取 ${prog.modelName}...`
       else if (prog.status === 'completed') downloadStatusText.value = `校验 ${prog.modelName}...`
       else if (prog.status === 'error') downloadStatusText.value = '重试中...'
@@ -111,8 +111,8 @@ function onExtractionClick() {
 }
 
 async function onImportClick() {
-  if (isTauri.value) {
-    const path = await TauriBridge.openVideoFileDialog()
+  if (isDesktop.value) {
+    const path = await NativeBridge.openVideoFileDialog()
     if (path) importVideoPath(path)
     return
   }
@@ -221,8 +221,8 @@ defineExpose({ triggerImport: onImportClick })
 
     <!-- Right: Engine Status, Extraction Config, Mode Toggle, Primary CTA -->
     <div class="nle-topbar-right">
-      <!-- Native ONNX Status (Tauri only) -->
-      <div v-if="isTauri" class="hidden xl:flex items-center">
+      <!-- Native ONNX Status (Desktop only) -->
+      <div v-if="isDesktop" class="hidden xl:flex items-center">
         <div
           v-if="nativeStatus.ready"
           class="nle-onnx-badge is-ready"

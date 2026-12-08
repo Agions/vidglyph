@@ -6,7 +6,7 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import {
-  TauriBridge,
+  NativeBridge,
   type ProjectRecord,
   type SubtitleRecord,
   type ProjectDetail,
@@ -23,10 +23,10 @@ export const useProjectStore = defineStore('project', () => {
 
   /** 刷新已保存工程列表 */
   async function refreshProjectsList(): Promise<void> {
-    if (!TauriBridge.isTauriEnv()) return;
+    if (!NativeBridge.isDesktopEnv()) return;
     try {
       isLoading.value = true;
-      projectsList.value = await TauriBridge.dbListProjects();
+      projectsList.value = await NativeBridge.dbListProjects();
     } catch (err) {
       logger.error('ProjectStore', '获取工程列表失败', err);
     } finally {
@@ -36,7 +36,7 @@ export const useProjectStore = defineStore('project', () => {
 
   /** 将当前主工作区的视频和字幕原子落盘保存到 SQLite */
   async function saveCurrentProject(customName?: string): Promise<string | null> {
-    if (!TauriBridge.isTauriEnv()) return null;
+    if (!NativeBridge.isDesktopEnv()) return null;
     const subtitleStore = useSubtitleStore();
 
     if (!subtitleStore.videoPath && !subtitleStore.videoUrl) {
@@ -76,7 +76,7 @@ export const useProjectStore = defineStore('project', () => {
         createdAt: now,
       }));
 
-      await TauriBridge.dbSaveProject(projectRecord, subtitleRecords);
+      await NativeBridge.dbSaveProject(projectRecord, subtitleRecords);
       currentProjectId.value = projectId;
       currentProjectName.value = name;
       await refreshProjectsList();
@@ -92,12 +92,12 @@ export const useProjectStore = defineStore('project', () => {
 
   /** 从 SQLite 载入指定工程到当前主工作区 */
   async function loadProject(projectId: string): Promise<ProjectDetail | null> {
-    if (!TauriBridge.isTauriEnv()) return null;
+    if (!NativeBridge.isDesktopEnv()) return null;
     const subtitleStore = useSubtitleStore();
 
     try {
       isLoading.value = true;
-      const detail = await TauriBridge.dbLoadProject(projectId);
+      const detail = await NativeBridge.dbLoadProject(projectId);
       if (!detail) return null;
 
       currentProjectId.value = detail.project.id;
@@ -137,9 +137,9 @@ export const useProjectStore = defineStore('project', () => {
 
   /** 删除工程及其关联数据 */
   async function deleteProject(projectId: string): Promise<void> {
-    if (!TauriBridge.isTauriEnv()) return;
+    if (!NativeBridge.isDesktopEnv()) return;
     try {
-      await TauriBridge.dbDeleteProject(projectId);
+      await NativeBridge.dbDeleteProject(projectId);
       if (currentProjectId.value === projectId) {
         currentProjectId.value = null;
         currentProjectName.value = '未命名项目';
@@ -161,12 +161,12 @@ export const useProjectStore = defineStore('project', () => {
     if (!finalId) {
       throw new Error('未选定工程');
     }
-    return await TauriBridge.exportProjectBundle(finalId, outputPath);
+    return await NativeBridge.exportProjectBundle(finalId, outputPath);
   }
 
   /** 导入 .vidglyph 独立工程包并激活 */
   async function importBundle(bundlePath: string): Promise<ProjectDetail> {
-    const detail = await TauriBridge.importProjectBundle(bundlePath);
+    const detail = await NativeBridge.importProjectBundle(bundlePath);
     await refreshProjectsList();
     await loadProject(detail.project.id);
     return detail;

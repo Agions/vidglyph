@@ -1,6 +1,6 @@
 package service
 
-// NativeVideoMetadata mirrors NativeVideoMetadata in tauriBridge.ts.
+// NativeVideoMetadata mirrors NativeVideoMetadata in nativeBridge.ts.
 type NativeVideoMetadata struct {
 	Path        string  `json:"path"`
 	Width       int     `json:"width"`

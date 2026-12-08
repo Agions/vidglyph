@@ -60,4 +60,4 @@ flowchart TD
 ## 3. 前端与 Go 强类型契约
 
 - 通过 `wails3 generate bindings -ts -d src/bindings` 自动扫描 Go Service 导出方法与结构体，生成强类型 TypeScript 客户端绑定。
-- `src/services/wailsBridge.ts` 统一封装绑定调用与事件订阅（`Events.On`），`src/services/tauriBridge.ts` 作为兼容门面向所有 Pinia Store 与 Composable 提供稳定调用入口。
+- `src/services/wailsBridge.ts` 统一封装绑定调用与事件订阅（`Events.On`），`src/services/nativeBridge.ts` 作为统一门面向所有 Pinia Store 与 Composable 提供桌面原生调用入口。
