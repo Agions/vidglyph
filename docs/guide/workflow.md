@@ -4,9 +4,9 @@ VidGlyph 采用全新 **Pro NLE Studio 四区联动工作台** 与「导入 → 
 
 ---
 
-## 🖼️ 全新 Pro NLE Studio 界面
+## 🖼️ 全新 Obsidian Optical Studio 界面
 
-![VidGlyph Pro NLE Studio 主工作台](/screenshots/ui-studio-workspace.jpg)
+![VidGlyph Obsidian Optical Studio 主工作台](/screenshots/vidglyph-studio.png)
 
 ---
 
