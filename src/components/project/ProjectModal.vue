@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useProjectStore, useSubtitleStore } from '@/stores'
 import { useNotification } from '@/composables/useNotification'
 import { TauriBridge } from '@/services'
@@ -18,6 +18,15 @@ const subtitleStore = useSubtitleStore()
 const notifications = useNotification()
 
 const newProjectName = ref('')
+const searchQuery = ref('')
+
+const filteredProjects = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return projectStore.projectsList
+  return projectStore.projectsList.filter(
+    (p) => p.name.toLowerCase().includes(q) || p.videoPath.toLowerCase().includes(q),
+  )
+})
 
 watch(
   () => props.isOpen,
@@ -26,6 +35,7 @@ watch(
       newProjectName.value = subtitleStore.videoFileName
         ? `${subtitleStore.videoFileName.replace(/\.[^/.]+$/, '')}_字幕工程`
         : ''
+      searchQuery.value = ''
       void projectStore.refreshProjectsList()
     }
   },
@@ -35,7 +45,7 @@ async function onSaveCurrent() {
   try {
     const id = await projectStore.saveCurrentProject(newProjectName.value)
     if (id) {
-      notifications.success(`工程 [${projectStore.currentProjectName}] 已保存到本地 SQLite`)
+      notifications.success(`工程 [${projectStore.currentProjectName}] 已保存到本地工程库`)
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
@@ -90,144 +100,592 @@ function onKeydown(e: KeyboardEvent) {
 <template>
   <div
     v-if="isOpen"
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+    class="vg-modal-backdrop"
     role="dialog"
     aria-modal="true"
     aria-labelledby="project-modal-title"
     @click="onBackdropClick"
     @keydown="onKeydown"
   >
-    <div
-      class="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden text-slate-100"
-      @click.stop
-    >
+    <div class="vg-project-shell" @click.stop>
       <!-- Header -->
-      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-emerald-950 border border-emerald-700/70 flex items-center justify-center text-emerald-400">
-            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
-              <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
+      <header class="vg-modal-head">
+        <div class="vg-head-title-group">
+          <div class="vg-head-icon is-emerald">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
             </svg>
           </div>
           <div>
-            <h2 id="project-modal-title" class="text-sm font-bold text-white">工程项目管理</h2>
-            <p class="text-[11px] text-slate-400">SQLite 本地轻量持久化与 .vidglyph 工程包</p>
+            <h2 id="project-modal-title" class="vg-head-title">本地工程库</h2>
+            <p class="vg-head-sub">工程快照持久化管理 · 支持 .vidglyph 独立工程包跨设备流转</p>
           </div>
         </div>
+
         <button
-          class="text-slate-400 hover:text-white transition p-1 rounded-lg hover:bg-slate-800 cursor-pointer"
+          type="button"
+          class="vg-close-btn"
           title="关闭"
           @click="emit('close')"
         >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
-      </div>
+      </header>
 
-      <!-- Action: Save Current Project Bar -->
-      <div class="px-6 py-3 bg-slate-950/40 border-b border-slate-800 flex items-center gap-3">
-        <input
-          v-model="newProjectName"
-          type="text"
-          placeholder="输入当前工程名称..."
-          class="flex-1 bg-slate-800/80 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-        />
-        <button
-          :disabled="projectStore.isSaving || (!subtitleStore.videoPath && !subtitleStore.videoUrl)"
-          class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold rounded-lg shadow transition cursor-pointer flex items-center gap-1.5"
-          @click="onSaveCurrent"
-        >
-          <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-            <path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/>
-          </svg>
-          <span>{{ projectStore.isSaving ? '保存中...' : '保存当前工作区' }}</span>
-        </button>
-      </div>
-
-      <!-- Project List Body -->
-      <div class="flex-1 overflow-y-auto p-6 space-y-3">
-        <div v-if="projectStore.isLoading" class="text-center py-12 text-slate-500 text-xs">
-          正在加载本地工程数据库...
+      <!-- Save & Search Bar -->
+      <div class="vg-action-deck">
+        <div class="vg-save-group">
+          <input
+            v-model="newProjectName"
+            type="text"
+            placeholder="输入当前工作区工程名称..."
+            class="vg-input"
+          />
+          <button
+            type="button"
+            :disabled="projectStore.isSaving || (!subtitleStore.videoPath && !subtitleStore.videoUrl)"
+            class="vg-btn vg-btn-emerald"
+            @click="onSaveCurrent"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+            </svg>
+            <span>{{ projectStore.isSaving ? '保存中...' : '保存当前工作区' }}</span>
+          </button>
         </div>
 
-        <div
-          v-else-if="projectStore.projectsList.length === 0"
-          class="text-center py-12 text-slate-500 flex flex-col items-center gap-3"
-        >
-          <div class="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center text-slate-600">
-            <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24">
-              <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/>
+        <div class="vg-search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+          </svg>
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="筛选工程名或路径..."
+            class="vg-search-input"
+          />
+        </div>
+      </div>
+
+      <!-- Project Cards Grid -->
+      <div class="vg-project-body">
+        <div v-if="projectStore.isLoading" class="vg-loading-state">
+          正在读取本地工程库...
+        </div>
+
+        <div v-else-if="filteredProjects.length === 0" class="vg-empty-state">
+          <div class="vg-empty-emblem is-emerald">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
             </svg>
           </div>
-          <p class="text-xs">暂无已保存工程，可在上方将当前识别进度保存入库</p>
+          <p class="vg-empty-title">
+            {{ searchQuery ? '未找到匹配的工程记录' : '工程库暂无已保存项目' }}
+          </p>
+          <p class="vg-empty-sub">
+            {{ searchQuery ? '尝试更换关键词或清空搜索条件' : '在工作台导入视频并完成选区标定后，可在上方将进度一键归档入库' }}
+          </p>
         </div>
 
-        <div
-          v-for="p in projectStore.projectsList"
-          :key="p.id"
-          :class="[
-            'border rounded-xl p-4 transition flex items-center justify-between gap-4',
-            projectStore.currentProjectId === p.id
-              ? 'bg-emerald-950/30 border-emerald-600/80 shadow-md'
-              : 'bg-slate-800/50 border-slate-700/60 hover:bg-slate-800/80'
-          ]"
-        >
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <h3 class="text-sm font-semibold text-white truncate">{{ p.name }}</h3>
-              <span
-                v-if="projectStore.currentProjectId === p.id"
-                class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/80 text-emerald-300 font-mono"
-              >
-                当前工程
-              </span>
+        <div v-else class="vg-project-grid">
+          <article
+            v-for="p in filteredProjects"
+            :key="p.id"
+            class="vg-project-card"
+            :class="{ 'is-current': projectStore.currentProjectId === p.id }"
+          >
+            <div class="vg-card-top">
+              <div class="vg-card-title-row">
+                <h3 class="vg-card-title" :title="p.name">{{ p.name }}</h3>
+                <span v-if="projectStore.currentProjectId === p.id" class="vg-current-pill">
+                  当前工程
+                </span>
+              </div>
+              <p class="vg-card-path" :title="p.videoPath">{{ p.videoPath }}</p>
             </div>
-            <p class="text-[11px] text-slate-400 font-mono truncate mt-1" :title="p.videoPath">
-              {{ p.videoPath }}
-            </p>
-            <div class="flex items-center gap-3 text-[10px] text-slate-500 font-mono mt-1.5">
-              <span>时长: {{ formatTimecode(p.durationMs) }}</span>
-              <span>分辨率: {{ p.width }}x{{ p.height }}</span>
-              <span>更新于: {{ new Date(p.updatedAt).toLocaleString() }}</span>
-            </div>
-          </div>
 
-          <div class="flex items-center gap-2 shrink-0">
-            <button
-              class="px-2.5 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition font-medium cursor-pointer"
-              @click="onLoadProject(p.id)"
-            >
-              载入
-            </button>
-            <button
-              class="px-2.5 py-1.5 text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg transition cursor-pointer"
-              title="导出为独立 .vidglyph 工程包"
-              @click="onExportBundle(p.id, p.name)"
-            >
-              导出包
-            </button>
-            <button
-              class="px-2 py-1.5 text-xs text-rose-400 hover:bg-rose-950/60 rounded-lg transition cursor-pointer"
-              title="删除工程"
-              @click="onDeleteProject(p.id, p.name)"
-            >
-              删除
-            </button>
-          </div>
+            <div class="vg-meta-pills">
+              <span class="vg-meta-pill">{{ formatTimecode(p.durationMs) }}</span>
+              <span class="vg-meta-pill">{{ p.width }}×{{ p.height }}</span>
+              <span class="vg-meta-pill">{{ new Date(p.updatedAt).toLocaleDateString() }}</span>
+            </div>
+
+            <div class="vg-card-actions">
+              <button
+                type="button"
+                class="vg-card-btn is-primary"
+                @click="onLoadProject(p.id)"
+              >
+                载入工作区
+              </button>
+              <button
+                type="button"
+                class="vg-card-btn"
+                title="导出为独立 .vidglyph 工程包"
+                @click="onExportBundle(p.id, p.name)"
+              >
+                导出包
+              </button>
+              <button
+                type="button"
+                class="vg-card-btn is-danger"
+                title="删除工程"
+                @click="onDeleteProject(p.id, p.name)"
+              >
+                删除
+              </button>
+            </div>
+          </article>
         </div>
       </div>
 
       <!-- Footer -->
-      <div class="px-6 py-3 border-t border-slate-800 flex items-center justify-between bg-slate-950/60 text-xs text-slate-400">
-        <span>已保存工程：{{ projectStore.projectsList.length }} 个</span>
-        <button
-          class="px-4 py-1.5 text-xs text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg transition cursor-pointer"
-          @click="emit('close')"
-        >
+      <footer class="vg-modal-foot">
+        <span class="vg-foot-meta">
+          共 {{ projectStore.projectsList.length }} 个工程
+          <template v-if="searchQuery"> · 匹配 {{ filteredProjects.length }} 个</template>
+        </span>
+        <button type="button" class="vg-btn vg-btn-ghost" @click="emit('close')">
           关闭
         </button>
-      </div>
+      </footer>
     </div>
   </div>
 </template>
+
+<style lang="scss" scoped>
+.vg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 7, 12, 0.76);
+  backdrop-filter: blur(10px);
+}
+
+.vg-project-shell {
+  width: 100%;
+  max-width: 820px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #131722 0%, #0d1017 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  color: $text-primary;
+}
+
+.vg-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px;
+  background: radial-gradient(circle at 0% 0%, rgba(16, 185, 129, 0.1) 0%, transparent 50%), rgba(17, 21, 32, 0.9);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.vg-head-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vg-head-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  &.is-emerald {
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(56, 189, 248, 0.14));
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    color: #34d399;
+    box-shadow: 0 0 18px rgba(16, 185, 129, 0.14);
+  }
+}
+
+.vg-head-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.vg-head-sub {
+  font-size: 11.5px;
+  color: #8b97ad;
+  margin-top: 2px;
+}
+
+.vg-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #8b97ad;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.16s ease;
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  &:hover {
+    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+}
+
+.vg-action-deck {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 22px;
+  background: rgba(12, 15, 22, 0.72);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vg-save-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 280px;
+}
+
+.vg-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #f1f5f9;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+
+  &::placeholder {
+    color: #64748b;
+  }
+
+  &:focus {
+    border-color: rgba(16, 185, 129, 0.55);
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.12);
+  }
+}
+
+.vg-search-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  width: 210px;
+
+  svg {
+    width: 14px;
+    height: 14px;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+}
+
+.vg-search-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
+  font-size: 12px;
+  outline: none;
+
+  &::placeholder {
+    color: #64748b;
+  }
+}
+
+.vg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.18s ease;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.vg-btn-emerald {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.22);
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.08);
+  }
+}
+
+.vg-btn-ghost {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #cbd5e1;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+  }
+}
+
+.vg-project-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 22px;
+  min-height: 280px;
+}
+
+.vg-loading-state {
+  text-align: center;
+  padding: 56px 0;
+  font-size: 12px;
+  color: #7c879d;
+}
+
+.vg-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 48px 24px;
+  border-radius: 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  background: radial-gradient(circle at 50% 40%, rgba(16, 185, 129, 0.06) 0%, transparent 60%);
+  text-align: center;
+}
+
+.vg-empty-emblem {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  &.is-emerald {
+    background: rgba(16, 185, 129, 0.12);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    color: #34d399;
+  }
+}
+
+.vg-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.vg-empty-sub {
+  font-size: 12px;
+  color: #7c879d;
+  max-width: 400px;
+  line-height: 1.5;
+}
+
+.vg-project-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+
+  @media (max-width: 680px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vg-project-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 13px;
+  background: rgba(22, 26, 38, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+
+  &:hover {
+    transform: translateY(-1px);
+    background: rgba(26, 31, 45, 0.9);
+    border-color: rgba(255, 255, 255, 0.15);
+  }
+
+  &.is-current {
+    background: linear-gradient(180deg, rgba(16, 185, 129, 0.12) 0%, rgba(22, 26, 38, 0.85) 100%);
+    border-color: rgba(16, 185, 129, 0.48);
+    box-shadow: 0 0 20px rgba(16, 185, 129, 0.1);
+  }
+}
+
+.vg-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vg-card-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vg-card-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vg-current-pill {
+  flex-shrink: 0;
+  font-family: $font-mono;
+  font-size: 10px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+}
+
+.vg-card-path {
+  font-family: $font-mono;
+  font-size: 11px;
+  color: #6b768c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vg-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vg-meta-pill {
+  font-family: $font-mono;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: #94a3b8;
+}
+
+.vg-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vg-card-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+    color: #ffffff;
+  }
+
+  &.is-primary {
+    flex: 1;
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.4);
+    color: #6ee7b7;
+
+    &:hover {
+      background: rgba(16, 185, 129, 0.26);
+      color: #ffffff;
+    }
+  }
+
+  &.is-danger {
+    color: #fb7185;
+    border-color: rgba(244, 63, 94, 0.22);
+    background: rgba(244, 63, 94, 0.06);
+
+    &:hover {
+      background: rgba(244, 63, 94, 0.18);
+      border-color: rgba(244, 63, 94, 0.45);
+    }
+  }
+}
+
+.vg-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 22px;
+  background: rgba(10, 12, 18, 0.72);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vg-foot-meta {
+  font-size: 11.5px;
+  font-family: $font-mono;
+  color: #7c879d;
+}
+</style>

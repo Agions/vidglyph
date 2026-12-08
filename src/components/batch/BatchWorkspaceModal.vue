@@ -1,17 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed } from 'vue'
+import { storeToRefs } from 'pinia'
 import { TauriBridge } from '@/services'
+import { useBatchStore } from '@/stores'
 import { useNotification } from '@/composables/useNotification'
-
-export interface BatchItem {
-  id: string
-  path: string
-  name: string
-  status: 'pending' | 'processing' | 'completed' | 'failed'
-  progress: number
-  subtitlesCount: number
-  error?: string
-}
 
 defineProps<{
   isOpen: boolean
@@ -22,128 +14,43 @@ const emit = defineEmits<{
 }>()
 
 const notifications = useNotification()
-const batchQueue = ref<BatchItem[]>([])
-const isRunningBatch = ref(false)
-const isCancelRequested = ref(false)
-const selectedLanguage = ref('ch')
-const sampleInterval = ref(1.0)
-let currentRunningTaskId: string | null = null
+const batchStore = useBatchStore()
+const {
+  queue: batchQueue,
+  isRunning: isRunningBatch,
+  selectedLanguage,
+  sampleInterval,
+} = storeToRefs(batchStore)
+
+const completedCount = computed(() => batchQueue.value.filter((i) => i.status === 'completed').length)
+const processingCount = computed(() => batchQueue.value.filter((i) => i.status === 'processing').length)
+const totalSubtitles = computed(() => batchQueue.value.reduce((acc, i) => acc + (i.subtitlesCount || 0), 0))
 
 async function onAddVideos() {
   const selected = await TauriBridge.openVideoFileDialog()
   if (!selected) return
 
-  const name = selected.split('/').pop() || selected
-  if (batchQueue.value.some((item) => item.path === selected)) {
+  if (!batchStore.addItem(selected)) {
     notifications.warn('该视频已在批量队列中')
-    return
   }
-
-  batchQueue.value.push({
-    id: `batch_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-    path: selected,
-    name,
-    status: 'pending',
-    progress: 0,
-    subtitlesCount: 0,
-  })
 }
 
 function onRemoveItem(id: string) {
-  if (isRunningBatch.value) {
+  if (!batchStore.removeItem(id)) {
     notifications.warn('批量任务执行中，无法移除')
-    return
   }
-  batchQueue.value = batchQueue.value.filter((item) => item.id !== id)
 }
 
 function onClearQueue() {
-  if (isRunningBatch.value) return
-  batchQueue.value = []
+  batchStore.clearQueue()
 }
 
-async function startBatchProcessing() {
-  if (batchQueue.value.length === 0) {
-    notifications.warn('请先添加待处理的视频')
-    return
-  }
-
-  isRunningBatch.value = true
-  isCancelRequested.value = false
-
-  for (const item of batchQueue.value) {
-    if (isCancelRequested.value) break
-    if (item.status === 'completed') continue
-
-    item.status = 'processing'
-    item.progress = 0
-
-    try {
-      if (TauriBridge.isTauriEnv()) {
-        const defaultRoi = { x: 0.1, y: 0.72, width: 0.8, height: 0.2 }
-        await new Promise<void>((resolve, reject) => {
-          TauriBridge.startNativePipeline(
-            {
-              videoPath: item.path,
-              roi: defaultRoi,
-              sampleInterval: sampleInterval.value,
-              language: selectedLanguage.value,
-            },
-            {
-              onProgress: (prog) => {
-                item.progress = Math.round(prog.percent)
-              },
-              onSubtitle: () => {
-                item.subtitlesCount += 1
-              },
-              onFinished: (fin) => {
-                currentRunningTaskId = null
-                if (fin.status === 'completed') {
-                  item.status = 'completed'
-                  item.progress = 100
-                  resolve()
-                } else if (fin.status === 'cancelled') {
-                  item.status = 'pending'
-                  resolve()
-                } else {
-                  item.status = 'failed'
-                  item.error = fin.errorMessage || '提取出错'
-                  reject(new Error(item.error))
-                }
-              },
-            },
-          )
-            .then(({ taskId }) => {
-              currentRunningTaskId = taskId
-            })
-            .catch(reject)
-        })
-      } else {
-        // 非桌面端模拟执行进度
-        for (let p = 0; p <= 100; p += 25) {
-          if (isCancelRequested.value) break
-          await new Promise((r) => setTimeout(r, 200))
-          item.progress = p
-        }
-        item.status = 'completed'
-        item.subtitlesCount = 12
-      }
-    } catch (err: unknown) {
-      item.status = 'failed'
-      item.error = err instanceof Error ? err.message : String(err)
-    }
-  }
-
-  isRunningBatch.value = false
-  currentRunningTaskId = null
-  notifications.success('批量队列处理流程结束')
+function startBatchProcessing() {
+  void batchStore.startBatch(notifications)
 }
 
 function cancelBatchProcessing() {
-  isCancelRequested.value = true
-  if (currentRunningTaskId && TauriBridge.isTauriEnv()) {
-    void TauriBridge.cancelNativePipeline(currentRunningTaskId)
-  }
+  batchStore.cancelBatch()
 }
 
 function onBackdropClick(e: MouseEvent) {
@@ -156,172 +63,204 @@ function onBackdropClick(e: MouseEvent) {
 <template>
   <div
     v-if="isOpen"
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4"
+    class="vg-modal-backdrop"
     role="dialog"
     aria-modal="true"
     aria-labelledby="batch-modal-title"
     @click="onBackdropClick"
   >
-    <div
-      class="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden text-slate-100"
-      @click.stop
-    >
+    <div class="vg-batch-shell" @click.stop>
       <!-- Header -->
-      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-blue-950 border border-blue-700/70 flex items-center justify-center text-blue-400">
-            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
-              <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
+      <header class="vg-modal-head">
+        <div class="vg-head-title-group">
+          <div class="vg-head-icon is-sky">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
             </svg>
           </div>
           <div>
-            <h2 id="batch-modal-title" class="text-sm font-bold text-white">批量视频生产线</h2>
-            <p class="text-[11px] text-slate-400">多视频队列并发调度与无人值守硬字幕提取</p>
+            <h2 id="batch-modal-title" class="vg-head-title">批量视频生产线</h2>
+            <p class="vg-head-sub">多视频队列硬件加速调度 · 无人值守硬字幕流式提取</p>
           </div>
         </div>
 
         <button
+          type="button"
           :disabled="isRunningBatch"
-          class="text-slate-400 hover:text-white transition p-1 rounded-lg hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+          class="vg-close-btn"
           title="关闭"
           @click="emit('close')"
         >
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
           </svg>
         </button>
+      </header>
+
+      <!-- KPI Metrics Strip -->
+      <div class="vg-kpi-grid">
+        <div class="vg-kpi-card">
+          <span class="vg-kpi-label">队列视频</span>
+          <span class="vg-kpi-value">{{ batchQueue.length }}</span>
+        </div>
+        <div class="vg-kpi-card">
+          <span class="vg-kpi-label">提取中</span>
+          <span class="vg-kpi-value is-sky">{{ processingCount }}</span>
+        </div>
+        <div class="vg-kpi-card">
+          <span class="vg-kpi-label">已完成</span>
+          <span class="vg-kpi-value is-emerald">{{ completedCount }}</span>
+        </div>
+        <div class="vg-kpi-card">
+          <span class="vg-kpi-label">累计字幕条数</span>
+          <span class="vg-kpi-value is-indigo">{{ totalSubtitles }}</span>
+        </div>
       </div>
 
-      <!-- Settings & Controls Toolbar -->
-      <div class="px-6 py-3 bg-slate-950/40 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
+      <!-- Controls Bar -->
+      <div class="vg-toolbar">
+        <div class="vg-toolbar-left">
           <button
+            type="button"
             :disabled="isRunningBatch"
-            class="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white text-xs font-semibold rounded-lg shadow transition cursor-pointer flex items-center gap-1.5"
+            class="vg-btn vg-btn-sky"
             @click="onAddVideos"
           >
-            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
             </svg>
             <span>添加视频</span>
           </button>
 
-          <label class="flex items-center gap-1 text-xs text-slate-300">
-            <span>采样:</span>
+          <div class="vg-control-pill">
+            <span class="vg-control-label">采样</span>
             <select
               v-model.number="sampleInterval"
               :disabled="isRunningBatch"
-              class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+              class="vg-select"
             >
-              <option :value="0.5">0.5 秒 (精细)</option>
-              <option :value="1.0">1.0 秒 (标准)</option>
-              <option :value="2.0">2.0 秒 (极速)</option>
+              <option :value="0.5">0.5s 精细</option>
+              <option :value="1.0">1.0s 标准</option>
+              <option :value="2.0">2.0s 极速</option>
             </select>
-          </label>
+          </div>
 
-          <label class="flex items-center gap-1 text-xs text-slate-300">
-            <span>语言:</span>
+          <div class="vg-control-pill">
+            <span class="vg-control-label">语言</span>
             <select
               v-model="selectedLanguage"
               :disabled="isRunningBatch"
-              class="bg-slate-800 border border-slate-700 rounded px-2 py-1 text-xs text-white"
+              class="vg-select"
             >
-              <option value="ch">中文 (中英混排)</option>
+              <option value="ch">中英混排</option>
               <option value="en">English</option>
               <option value="ja">日本語</option>
             </select>
-          </label>
+          </div>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="vg-toolbar-right">
+          <button
+            type="button"
+            :disabled="isRunningBatch || batchQueue.length === 0"
+            class="vg-btn vg-btn-ghost"
+            @click="onClearQueue"
+          >
+            清空队列
+          </button>
+
           <button
             v-if="!isRunningBatch"
+            type="button"
             :disabled="batchQueue.length === 0"
-            class="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-bold rounded-lg shadow transition cursor-pointer"
+            class="vg-btn vg-btn-emerald"
             @click="startBatchProcessing"
           >
-            开始批量流水线 ({{ batchQueue.length }})
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M8 5v14l11-7z" />
+            </svg>
+            <span>启动流水线 ({{ batchQueue.length }})</span>
           </button>
           <button
             v-else
-            class="px-4 py-1.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-lg shadow transition cursor-pointer"
+            type="button"
+            class="vg-btn vg-btn-rose"
             @click="cancelBatchProcessing"
           >
-            停止流水线
-          </button>
-          <button
-            :disabled="isRunningBatch || batchQueue.length === 0"
-            class="px-2.5 py-1.5 text-xs text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer disabled:opacity-40"
-            @click="onClearQueue"
-          >
-            清空
+            <span>停止流水线</span>
           </button>
         </div>
       </div>
 
-      <!-- Queue List -->
-      <div class="flex-1 overflow-y-auto p-6 space-y-3">
-        <div v-if="batchQueue.length === 0" class="text-center py-16 text-slate-500 flex flex-col items-center gap-3">
-          <div class="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center text-slate-600">
-            <svg class="w-6 h-6 fill-current" viewBox="0 0 24 24">
-              <path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/>
+      <!-- Queue List Body -->
+      <div class="vg-queue-body">
+        <div v-if="batchQueue.length === 0" class="vg-empty-state">
+          <div class="vg-empty-emblem is-sky">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
             </svg>
           </div>
-          <p class="text-xs">批量队列为空，请点击上方「添加视频」将视频导入流水线</p>
+          <p class="vg-empty-title">批量作业队列为空</p>
+          <p class="vg-empty-sub">添加多个本地视频文件，Go 原生管道将自动排队完成硬字幕光学提取</p>
+          <button type="button" class="vg-btn vg-btn-sky" @click="onAddVideos">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>选择视频加入队列</span>
+          </button>
         </div>
 
         <div
-          v-for="item in batchQueue"
+          v-for="(item, idx) in batchQueue"
           :key="item.id"
-          class="bg-slate-800/60 border border-slate-700/60 rounded-xl p-3.5 flex flex-col gap-2"
+          class="vg-task-card"
+          :class="`is-${item.status}`"
         >
-          <div class="flex items-center justify-between gap-3">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-semibold text-white truncate">{{ item.name }}</span>
-                <span
-                  :class="[
-                    'text-[10px] px-2 py-0.5 rounded-full font-mono',
-                    item.status === 'completed' ? 'bg-emerald-950 text-emerald-400 border border-emerald-800' :
-                    item.status === 'processing' ? 'bg-blue-950 text-blue-400 border border-blue-800 animate-pulse' :
-                    item.status === 'failed' ? 'bg-rose-950 text-rose-400 border border-rose-800' :
-                    'bg-slate-900 text-slate-400 border border-slate-800'
-                  ]"
-                >
-                  {{ item.status === 'completed' ? '已完成' :
-                     item.status === 'processing' ? '提取中' :
-                     item.status === 'failed' ? '失败' : '排队中' }}
+          <div class="vg-task-top">
+            <div class="vg-task-info">
+              <div class="vg-task-title-row">
+                <span class="vg-task-index">#{{ String(idx + 1).padStart(2, '0') }}</span>
+                <span class="vg-task-name">{{ item.name }}</span>
+                <span class="vg-status-badge" :class="`is-${item.status}`">
+                  <span class="vg-status-dot"></span>
+                  {{
+                    item.status === 'completed'
+                      ? '已完成'
+                      : item.status === 'processing'
+                        ? '提取中'
+                        : item.status === 'failed'
+                          ? '失败'
+                          : '排队中'
+                  }}
                 </span>
               </div>
-              <p class="text-[10px] text-slate-500 font-mono truncate mt-0.5">{{ item.path }}</p>
+              <p class="vg-task-path" :title="item.path">{{ item.path }}</p>
             </div>
 
-            <div class="flex items-center gap-3 shrink-0">
-              <span v-if="item.subtitlesCount > 0" class="text-xs font-mono text-emerald-400">
+            <div class="vg-task-actions">
+              <span v-if="item.subtitlesCount > 0" class="vg-sub-count">
                 {{ item.subtitlesCount }} 条字幕
               </span>
+              <span class="vg-pct-label">{{ Math.round(item.progress) }}%</span>
               <button
                 v-if="!isRunningBatch"
-                class="text-slate-500 hover:text-rose-400 p-1 cursor-pointer transition"
-                title="移除"
+                type="button"
+                class="vg-icon-del"
+                title="移出队列"
                 @click="onRemoveItem(item.id)"
               >
-                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             </div>
           </div>
 
-          <!-- Progress Bar -->
-          <div class="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
+          <div class="vg-progress-track">
             <div
-              :class="[
-                'h-full transition-all duration-300',
-                item.status === 'completed' ? 'bg-emerald-500' :
-                item.status === 'failed' ? 'bg-rose-500' : 'bg-blue-500'
-              ]"
-              :style="{ width: `${item.progress}%` }"
+              class="vg-progress-fill"
+              :class="`is-${item.status}`"
+              :style="{ width: `${Math.min(100, Math.max(0, item.progress))}%` }"
             ></div>
           </div>
         </div>
@@ -329,3 +268,491 @@ function onBackdropClick(e: MouseEvent) {
     </div>
   </div>
 </template>
+
+<style lang="scss" scoped>
+.vg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 7, 12, 0.76);
+  backdrop-filter: blur(10px);
+}
+
+.vg-batch-shell {
+  width: 100%;
+  max-width: 840px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #131722 0%, #0d1017 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  color: $text-primary;
+}
+
+.vg-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 22px;
+  background: radial-gradient(circle at 0% 0%, rgba(56, 189, 248, 0.1) 0%, transparent 50%), rgba(17, 21, 32, 0.9);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.vg-head-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vg-head-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  &.is-sky {
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(129, 140, 248, 0.16));
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    color: #38bdf8;
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.14);
+  }
+}
+
+.vg-head-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+  letter-spacing: 0.01em;
+}
+
+.vg-head-sub {
+  font-size: 11.5px;
+  color: #8b97ad;
+  margin-top: 2px;
+}
+
+.vg-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #8b97ad;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.16s ease;
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  &:hover:not(:disabled) {
+    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.08);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+}
+
+.vg-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 22px;
+  background: rgba(10, 12, 18, 0.55);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vg-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(22, 26, 38, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vg-kpi-label {
+  font-size: 11px;
+  color: #7c879d;
+}
+
+.vg-kpi-value {
+  font-family: $font-mono;
+  font-size: 18px;
+  font-weight: 700;
+  color: #f1f5f9;
+
+  &.is-sky { color: #38bdf8; }
+  &.is-emerald { color: #34d399; }
+  &.is-indigo { color: #a5b4fc; }
+}
+
+.vg-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 22px;
+  background: rgba(15, 18, 27, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vg-toolbar-left,
+.vg-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vg-control-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.vg-control-label {
+  font-size: 11px;
+  color: #7c879d;
+}
+
+.vg-select {
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-family: $font-mono;
+  outline: none;
+  cursor: pointer;
+
+  option {
+    background: #131722;
+    color: #e2e8f0;
+  }
+}
+
+.vg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.18s ease;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.vg-btn-sky {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.22) 0%, rgba(14, 165, 233, 0.16) 100%);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+
+  &:hover:not(:disabled) {
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.32) 0%, rgba(14, 165, 233, 0.24) 100%);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.2);
+  }
+}
+
+.vg-btn-emerald {
+  background: linear-gradient(180deg, #10b981 0%, #059669 100%);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(16, 185, 129, 0.25);
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.08);
+    box-shadow: 0 6px 20px rgba(16, 185, 129, 0.35);
+  }
+}
+
+.vg-btn-rose {
+  background: linear-gradient(180deg, #f43f5e 0%, #e11d48 100%);
+  border-color: rgba(251, 113, 133, 0.5);
+  color: #ffffff;
+}
+
+.vg-btn-ghost {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+
+  &:hover:not(:disabled) {
+    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.08);
+  }
+}
+
+.vg-queue-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 280px;
+}
+
+.vg-empty-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 44px 24px;
+  border-radius: 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.1);
+  background: radial-gradient(circle at 50% 40%, rgba(56, 189, 248, 0.06) 0%, transparent 60%);
+  text-align: center;
+}
+
+.vg-empty-emblem {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  &.is-sky {
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    color: #38bdf8;
+  }
+}
+
+.vg-empty-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.vg-empty-sub {
+  font-size: 12px;
+  color: #7c879d;
+  max-width: 400px;
+  line-height: 1.5;
+  margin-bottom: 4px;
+}
+
+.vg-task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(22, 26, 38, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  transition: border-color 0.18s ease, background 0.18s ease;
+
+  &:hover {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(27, 32, 46, 0.88);
+  }
+
+  &.is-processing {
+    border-color: rgba(56, 189, 248, 0.45);
+    box-shadow: 0 0 18px rgba(56, 189, 248, 0.08);
+  }
+
+  &.is-completed {
+    border-color: rgba(16, 185, 129, 0.32);
+  }
+}
+
+.vg-task-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vg-task-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.vg-task-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vg-task-index {
+  font-family: $font-mono;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.vg-task-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vg-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-family: $font-mono;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.04);
+
+  .vg-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+
+  &.is-processing {
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.35);
+  }
+
+  &.is-completed {
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+
+  &.is-failed {
+    color: #fb7185;
+    background: rgba(244, 63, 94, 0.14);
+    border-color: rgba(244, 63, 94, 0.35);
+  }
+}
+
+.vg-task-path {
+  font-family: $font-mono;
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 4px;
+}
+
+.vg-task-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.vg-sub-count {
+  font-family: $font-mono;
+  font-size: 11px;
+  color: #34d399;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.vg-pct-label {
+  font-family: $font-mono;
+  font-size: 11px;
+  color: #94a3b8;
+  min-width: 34px;
+  text-align: right;
+}
+
+.vg-icon-del {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  &:hover {
+    color: #fb7185;
+    background: rgba(244, 63, 94, 0.12);
+  }
+}
+
+.vg-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.vg-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  transition: width 0.25s ease;
+
+  &.is-completed {
+    background: linear-gradient(90deg, #10b981, #34d399);
+  }
+
+  &.is-failed {
+    background: #f43f5e;
+  }
+}
+</style>

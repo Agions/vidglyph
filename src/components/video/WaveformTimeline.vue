@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useSubtitleStore } from '@/stores'
 import { formatTimecode } from '@/utils/subtitle-format'
+import { getConfidenceLevel } from '@/utils/confidence'
 
 const subtitleStore = useSubtitleStore()
 const timelineRef = ref<HTMLDivElement | null>(null)
@@ -14,13 +15,20 @@ const playheadPercent = computed(() => {
   return Math.min(100, Math.max(0, (currentTime.value / duration.value) * 100))
 })
 
-// 生成多轨音频波形装饰柱（高度伪随机平滑分布，营造专业剪辑台质感）
+const rulerTicks = computed(() => {
+  const fractions = [0, 0.25, 0.5, 0.75, 1]
+  return fractions.map((f) => ({
+    percent: f * 100,
+    label: formatTimecode(f * duration.value * 1000).split('.')[0],
+  }))
+})
+
 const waveformBars = computed(() => {
-  const count = 120
+  const count = 140
   const bars: { height: number; percent: number }[] = []
   for (let i = 0; i < count; i++) {
     const seed = Math.sin(i * 0.28) * 0.4 + Math.cos(i * 0.52) * 0.3 + 0.5
-    const height = Math.max(15, Math.min(95, Math.round(seed * 100)))
+    const height = Math.max(16, Math.min(94, Math.round(seed * 100)))
     const percent = (i / count) * 100
     bars.push({ height, percent })
   }
@@ -39,6 +47,19 @@ function getBlockStyle(startTimeMs: number, endTimeMs: number) {
   }
 }
 
+function getBlockClass(startTimeMs: number, endTimeMs: number, confidence: number) {
+  const isCurrent = currentTime.value * 1000 >= startTimeMs && currentTime.value * 1000 <= endTimeMs
+  const level = getConfidenceLevel(confidence)
+
+  if (isCurrent) {
+    return 'nle-cue-block is-current'
+  }
+  if (level === 'low') {
+    return 'nle-cue-block is-low'
+  }
+  return 'nle-cue-block is-normal'
+}
+
 function onTimelineClick(event: MouseEvent) {
   if (!timelineRef.value || duration.value <= 0) return
   const rect = timelineRef.value.getBoundingClientRect()
@@ -54,7 +75,6 @@ function onSelectSubtitle(startTimeMs: number) {
 function onTimelineWheel(event: WheelEvent) {
   if (duration.value <= 0) return
   event.preventDefault()
-  // 鼠标滚轮微调当前播放时间（每次微调 0.5s ~ 1s）
   const delta = event.deltaY > 0 ? 0.5 : -0.5
   const nextTime = Math.min(duration.value, Math.max(0, subtitleStore.currentTime + delta))
   subtitleStore.currentTime = Number(nextTime.toFixed(2))
@@ -62,85 +82,346 @@ function onTimelineWheel(event: WheelEvent) {
 </script>
 
 <template>
-  <div class="waveform-timeline-container select-none">
-    <!-- 时间刻度与悬浮预览提示 -->
-    <div class="timeline-header flex items-center justify-between text-[10px] font-mono text-slate-400 px-1 mb-1">
-      <div class="flex items-center gap-1.5">
-        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse shadow-sm shadow-emerald-400/50"></span>
-        <span class="font-medium text-slate-300">多轨时间轴</span>
-        <span class="text-slate-600">|</span>
-        <span class="text-slate-500">{{ subtitleStore.subtitles.length }} 轨字幕</span>
+  <div class="nle-timeline-container select-none">
+    <!-- Header Info Strip -->
+    <div class="nle-timeline-meta">
+      <div class="nle-meta-left">
+        <span class="nle-meta-dot"></span>
+        <span class="nle-meta-title">多轨时间轴</span>
+        <span class="nle-meta-sep">|</span>
+        <span class="nle-meta-count">{{ subtitleStore.subtitles.length }} 轨字幕</span>
       </div>
-      <span v-if="hoveredSubtitle" class="text-cyan-300 truncate max-w-[280px] bg-slate-900/90 px-2 py-0.5 rounded border border-cyan-500/30 font-sans">
+
+      <span v-if="hoveredSubtitle" class="nle-hover-preview">
         {{ hoveredSubtitle }}
       </span>
-      <span class="font-mono text-slate-400">
-        <span class="text-emerald-400 font-semibold">{{ formatTimecode(currentTime * 1000) }}</span>
+
+      <span class="nle-meta-timecode">
+        <span class="text-cyan-400 font-semibold">{{ formatTimecode(currentTime * 1000) }}</span>
         <span class="text-slate-600 mx-1">/</span>
         <span>{{ formatTimecode(duration * 1000) }}</span>
       </span>
     </div>
 
-    <!-- 交互轨道主体 -->
-    <div
-      ref="timelineRef"
-      class="timeline-track relative h-16 bg-slate-950 border border-slate-800/90 rounded-lg overflow-hidden cursor-pointer shadow-inner"
-      @click="onTimelineClick"
-      @wheel.prevent="onTimelineWheel"
-    >
-      <!-- 刻度标尺线 (Tick Marks) -->
-      <div class="absolute inset-x-0 top-0 h-2 flex justify-between px-2 pointer-events-none opacity-30 z-0">
-        <div v-for="t in [0, 25, 50, 75, 100]" :key="t" class="w-px h-full bg-slate-400"></div>
-      </div>
-
-      <!-- 1. 背景波形可视化图层（已播放/未播放双色光柱） -->
-      <div class="absolute inset-0 flex items-center justify-between px-1 pointer-events-none">
-        <div
-          v-for="(bar, idx) in waveformBars"
-          :key="idx"
-          class="w-0.5 rounded-full transition-all duration-150"
-          :class="bar.percent <= playheadPercent
-            ? 'bg-gradient-to-t from-emerald-500 to-cyan-400 opacity-70 shadow-xs'
-            : 'bg-slate-700/50 opacity-40'"
-          :style="{ height: `${bar.height}%` }"
-        ></div>
-      </div>
-
-      <!-- 2. 字幕块分布轨道 (Subtitle Blocks Layer) -->
-      <div class="absolute inset-0 z-10 pointer-events-none">
-        <div
-          v-for="sub in subtitleStore.subtitles"
-          :key="sub.id"
-          :style="getBlockStyle(sub.startTime, sub.endTime)"
-          :class="[
-            'absolute top-1.5 bottom-1.5 rounded px-1.5 flex items-center justify-center text-[10px] font-medium text-white truncate pointer-events-auto transition-all cursor-pointer shadow-md',
-            currentTime * 1000 >= sub.startTime && currentTime * 1000 <= sub.endTime
-              ? 'bg-gradient-to-r from-emerald-500 to-teal-500 border border-emerald-200 ring-2 ring-emerald-400/50 z-20 shadow-emerald-500/30'
-              : 'bg-emerald-900/80 hover:bg-emerald-800/90 border border-emerald-700/70 hover:border-emerald-500/80'
-          ]"
-          :title="`[${formatTimecode(sub.startTime)}] ${sub.text}`"
-          @mouseenter="hoveredSubtitle = sub.text"
-          @mouseleave="hoveredSubtitle = null"
-          @click.stop="onSelectSubtitle(sub.startTime)"
-        >
-          <span class="truncate px-0.5 pointer-events-none text-emerald-50 font-sans text-[9px] drop-shadow-xs">{{ sub.text }}</span>
+    <!-- Dual-Track NLE Grid -->
+    <div class="nle-tracks-shell">
+      <!-- Track Labels Column -->
+      <div class="nle-track-labels">
+        <div class="nle-track-label-spacer"></div>
+        <div class="nle-track-label">
+          <span class="nle-track-tag is-audio">A1</span>
+          <span>Audio</span>
+        </div>
+        <div class="nle-track-label">
+          <span class="nle-track-tag is-sub">S1</span>
+          <span>字幕轨</span>
         </div>
       </div>
 
-      <!-- 3. 播放头红线指示器 (Playhead Needle) -->
+      <!-- Interactive Tracks Area -->
       <div
-        class="absolute top-0 bottom-0 z-30 pointer-events-none transition-all duration-75"
-        :style="{ left: `${playheadPercent}%` }"
+        ref="timelineRef"
+        class="nle-tracks-canvas"
+        @click="onTimelineClick"
+        @wheel.prevent="onTimelineWheel"
       >
-        <div class="w-0.5 h-full bg-rose-500 shadow-md shadow-rose-500/80"></div>
-        <div class="w-2.5 h-2.5 bg-rose-500 rotate-45 -ml-1 -mt-1 rounded-xs shadow-xs"></div>
+        <!-- Time Ruler -->
+        <div class="nle-ruler">
+          <div
+            v-for="tick in rulerTicks"
+            :key="tick.percent"
+            class="nle-ruler-tick"
+            :style="{ left: `${tick.percent}%` }"
+          >
+            <span class="nle-ruler-label">{{ tick.label }}</span>
+          </div>
+        </div>
+
+        <!-- A1 Audio Waveform Track -->
+        <div class="nle-track-row is-audio">
+          <div class="nle-waveform-bars">
+            <div
+              v-for="(bar, idx) in waveformBars"
+              :key="idx"
+              class="nle-wave-bar"
+              :class="{ 'is-played': bar.percent <= playheadPercent }"
+              :style="{ height: `${bar.height}%` }"
+            ></div>
+          </div>
+        </div>
+
+        <!-- S1 Subtitles Cue Track -->
+        <div class="nle-track-row is-subtitles">
+          <div
+            v-for="sub in subtitleStore.subtitles"
+            :key="sub.id"
+            :style="getBlockStyle(sub.startTime, sub.endTime)"
+            :class="getBlockClass(sub.startTime, sub.endTime, sub.confidence)"
+            :title="`[${formatTimecode(sub.startTime)}] (${Math.round(sub.confidence * 100)}%) ${sub.text}`"
+            @mouseenter="hoveredSubtitle = sub.text"
+            @mouseleave="hoveredSubtitle = null"
+            @click.stop="onSelectSubtitle(sub.startTime)"
+          >
+            <span class="truncate pointer-events-none">{{ sub.text }}</span>
+          </div>
+        </div>
+
+        <!-- Cyan Vertical Playhead Needle -->
+        <div
+          class="nle-playhead"
+          :style="{ left: `${playheadPercent}%` }"
+        >
+          <div class="nle-playhead-cap"></div>
+          <div class="nle-playhead-line"></div>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
-<style scoped>
-.waveform-timeline-container {
+<style lang="scss" scoped>
+.nle-timeline-container {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nle-timeline-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-family: $font-mono;
+  color: $text-muted;
+}
+
+.nle-meta-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nle-meta-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: $primary;
+}
+
+.nle-meta-title {
+  color: $text-secondary;
+  font-weight: 600;
+}
+
+.nle-meta-sep {
+  color: $border;
+}
+
+.nle-hover-preview {
+  color: #67e8f9;
+  font-family: $font-text;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: $bg-elevated;
+  border: 1px solid rgba(6, 182, 212, 0.35);
+  padding: 1px 8px;
+  border-radius: 4px;
+}
+
+.nle-tracks-shell {
+  display: flex;
+  border: 1px solid $border;
+  border-radius: 8px;
+  background: $bg-base;
+  overflow: hidden;
+}
+
+.nle-track-labels {
+  width: 88px;
+  flex-shrink: 0;
+  background: #0d1017;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+}
+
+.nle-track-label-spacer {
+  height: 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.nle-track-label {
+  height: 38px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: $text-secondary;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.nle-track-tag {
+  font-family: $font-mono;
+  font-size: 9px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+
+  &.is-audio {
+    background: rgba(56, 189, 248, 0.16);
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.28);
+  }
+
+  &.is-sub {
+    background: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.28);
+  }
+}
+
+.nle-tracks-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  background: #0a0c12;
+  cursor: pointer;
+}
+
+.nle-ruler {
+  position: relative;
+  height: 20px;
+  background: #0e1119;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.nle-ruler-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  padding-left: 5px;
+  display: flex;
+  align-items: center;
+  transform: translateX(-1px);
+
+  &:last-child {
+    transform: translateX(-100%);
+    padding-left: 0;
+    padding-right: 5px;
+    border-left: none;
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
+  }
+}
+
+.nle-ruler-label {
+  font-family: $font-mono;
+  font-size: 9px;
+  color: #6b768c;
+}
+
+.nle-track-row {
+  position: relative;
+  height: 38px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+
+  &:last-of-type {
+    border-bottom: none;
+  }
+}
+
+.nle-waveform-bars {
+  position: absolute;
+  inset: 5px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.nle-wave-bar {
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(148, 163, 184, 0.42), rgba(100, 116, 139, 0.22));
+  transition: background $duration-fast ease;
+
+  &.is-played {
+    background: linear-gradient(180deg, #38bdf8, #818cf8);
+  }
+}
+
+.nle-cue-block {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 4px;
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  font-size: 10px;
+  color: $text-primary;
+  cursor: pointer;
+  transition: border-color $duration-fast ease, background $duration-fast ease;
+
+  &.is-normal {
+    background: rgba(6, 182, 212, 0.22);
+    border: 1px solid rgba(6, 182, 212, 0.5);
+
+    &:hover {
+      background: rgba(6, 182, 212, 0.35);
+    }
+  }
+
+  &.is-low {
+    background: rgba(245, 158, 11, 0.22);
+    border: 1px solid rgba(245, 158, 11, 0.65);
+    color: #fde68a;
+
+    &:hover {
+      background: rgba(245, 158, 11, 0.35);
+    }
+  }
+
+  &.is-current {
+    background: rgba(16, 185, 129, 0.35);
+    border: 1px solid #34d399;
+    z-index: 20;
+  }
+}
+
+.nle-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 30;
+  pointer-events: none;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.nle-playhead-cap {
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid #22d3ee;
+}
+
+.nle-playhead-line {
+  width: 1.5px;
+  flex: 1;
+  background: #22d3ee;
 }
 </style>

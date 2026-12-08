@@ -1,26 +1,22 @@
 {
   "name": "vidglyph",
   "version": "0.1.0",
-  "description": "VidGlyph · 字映 - 专业视频硬编码字幕光学提取与精编工坊。基于 Tauri 2 + Rust + Vue 3 + TypeScript 构建。",
+  "description": "VidGlyph · 字映 - 专业视频硬编码字幕光学提取与精编工坊。基于 Wails v3 + Go + Vue 3 + TypeScript 构建。",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:tauri": "tauri dev",
+    "dev:go": "wails3 dev",
     "build": "vite build",
-    "build:tauri": "tauri build",
+    "build:go": "vite build && go build -o dist/vidglyph .",
     "preview": "vite preview",
-    "tauri": "tauri",
+    "test:go": "go test -v ./internal/...",
     "type-check": "vue-tsc --noEmit",
     "lint": "eslint src --ext .vue,.ts,.tsx",
     "lint:fix": "eslint src --ext .vue,.ts,.tsx --fix",
-    "format:rust": "cd src-tauri && cargo fmt",
-    "lint:rust": "cd src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:rust": "cd src-tauri && cargo test",
     "check": "pnpm type-check && pnpm lint && pnpm test",
-    "check:all": "pnpm check && pnpm lint:rust && pnpm test:rust",
     "audit:reachability": "node scripts/reachability-audit.mjs",
     "docs:build": "vitepress build docs",
     "coverage": "vitest run --coverage",
@@ -28,12 +24,10 @@
   },
   "depcheck": {
     "ignores": [
-      "@vitest/coverage-v8",
-      "@tauri-apps/plugin-dialog",
-      "@tauri-apps/plugin-updater"
+      "@vitest/coverage-v8"
     ],
     "ignoreMatches": [
-      "@tauri-apps/*",
+      "@wailsio/*",
       "vitepress",
       "depcheck"
     ]
@@ -45,8 +39,8 @@
     "subtitle-extractor",
     "subtitle-editor",
     "audio-waveform",
-    "tauri-2",
-    "rust",
+    "wails-3",
+    "go",
     "vue-3",
     "onnx-runtime",
     "pp-ocrv4",
@@ -70,16 +64,12 @@
     "url": "https://github.com/Agions/VidGlyph/issues"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.0.0",
-    "@tauri-apps/plugin-dialog": "^2.6.0",
-    "@tauri-apps/plugin-updater": "^2.0.0",
     "pinia": "^2.1.0",
     "tesseract.js": "^5.0.0",
     "vue": "^3.4.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@tauri-apps/cli": "^2.0.0",
     "@vitejs/plugin-vue": "^5.0.0",
     "@vitest/coverage-v8": "1.6.1",
     "depcheck": "^1.4.7",

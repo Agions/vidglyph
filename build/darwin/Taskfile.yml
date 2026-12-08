@@ -1,0 +1,34 @@
+version: '3'
+
+includes:
+  common: ../Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the macOS Go binary
+    deps:
+      - task: common:build:frontend
+    cmds:
+      - mkdir -p {{.BIN_DIR}}
+      - go build -mod=mod {{.BUILD_FLAGS}} -o {{.OUTPUT}} .
+    vars:
+      BUILD_FLAGS: '{{if eq .PRODUCTION "true"}}-tags production -trimpath -buildvcs=false -ldflags="-w -s"{{else}}-buildvcs=false -gcflags=all="-l"{{end}}'
+      DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}'
+      OUTPUT: '{{ .OUTPUT | default .DEFAULT_OUTPUT }}'
+    env:
+      GOOS: darwin
+      CGO_ENABLED: 1
+      GOARCH: '{{.ARCH | default ARCH}}'
+      PRODUCTION: '{{.PRODUCTION | default "false"}}'
+
+  run:
+    summary: Runs the compiled macOS binary
+    cmds:
+      - |
+        if [ -n "$WAILS_VITE_PORT" ]; then
+          for i in $(seq 1 50); do
+            nc -z 127.0.0.1 "$WAILS_VITE_PORT" 2>/dev/null && break
+            sleep 0.1
+          done
+        fi
+        {{.BIN_DIR}}/{{.APP_NAME}}

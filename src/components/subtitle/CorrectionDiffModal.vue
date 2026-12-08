@@ -42,11 +42,11 @@ function onBackdropClick(e: MouseEvent) {
     @click="onBackdropClick"
   >
     <div
-      class="bg-slate-900 border border-slate-700/80 rounded-2xl w-full max-w-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden text-slate-100"
+      class="nle-modal-dialog w-full max-w-3xl flex flex-col max-h-[85vh] overflow-hidden text-slate-100"
       @click.stop
     >
       <!-- Header -->
-      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between bg-slate-950/80">
+      <div class="nle-modal-header px-6 py-4 flex items-center justify-between">
         <div class="flex items-center gap-2.5">
           <div class="w-8 h-8 rounded-lg bg-indigo-950 border border-indigo-700/70 flex items-center justify-center text-indigo-400">
             <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">

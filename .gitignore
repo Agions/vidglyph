@@ -7,6 +7,8 @@ docs/.vitepress/dist/
 # Build outputs
 dist/
 dist-tauri/
+bin/
+.task/
 
 # Tauri
 src-tauri/target/

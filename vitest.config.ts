@@ -40,6 +40,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(__dirname, './src'),
+      '@wailsio/runtime': '/Users/zfkc/go/pkg/mod/github.com/wailsapp/wails/v3@v3.0.0-beta.6/internal/runtime/desktop/@wailsio/runtime/src/index.ts',
     },
   },
 })

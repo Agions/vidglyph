@@ -1,19 +1,31 @@
 import { defineConfig } from 'vitepress'
 
 export default defineConfig({
-  title: 'VidGlyph',
-  description: '专业视频硬字幕提取与蒸馏工具 — 从视频画面中蒸馏提炼字幕文本',
+  title: 'VidGlyph · 字映',
+  description: '本地优先的 Go 原生视频硬字幕光学解析与多轨精编工坊',
   lang: 'zh-CN',
   base: process.env.GITHUB_ACTIONS ? '/VidGlyph/' : '/',
   cleanUrls: true,
+  appearance: 'dark',
+
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' }],
+    ['link', { rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' }],
+  ],
 
   themeConfig: {
+    logo: '/logo.svg',
+    siteTitle: 'VidGlyph · 字映',
+
+    search: {
+      provider: 'local',
+    },
+
     nav: [
-      { text: '指南', link: '/guide/getting-started' },
-      { text: '架构', link: '/architecture' },
-      { text: '改造计划', link: '/refactor-plan' },
-      { text: '开发者', link: '/developer-guide' },
-      { text: 'API', link: '/api/pipeline' },
+      { text: '使用指南', link: '/guide/getting-started' },
+      { text: '系统架构', link: '/architecture' },
+      { text: 'API 参考', link: '/api/commands' },
+      { text: '开发者指南', link: '/developer-guide' },
       { text: '更新日志', link: '/changelog' },
     ],
 
@@ -23,33 +35,32 @@ export default defineConfig({
           text: '用户指南',
           items: [
             { text: '快速开始', link: '/guide/getting-started' },
-            { text: '使用流程', link: '/guide/workflow' },
-            { text: '导出格式', link: '/guide/export-formats' },
-            { text: 'OCR 引擎', link: '/guide/ocr-engines' },
-            { text: 'ROI 配置', link: '/guide/roi' },
+            { text: '工作流指南', link: '/guide/workflow' },
+            { text: 'OCR 识别引擎', link: '/guide/ocr-engines' },
+            { text: 'ROI 选区配置', link: '/guide/roi' },
+            { text: '导出格式说明', link: '/guide/export-formats' },
             { text: '键盘快捷键', link: '/guide/shortcuts' },
-            { text: '常见问题', link: '/guide/faq' },
+            { text: '常见问题 FAQ', link: '/guide/faq' },
           ],
         },
       ],
       '/api/': [
         {
-          text: 'API 参考',
+          text: 'Go 服务与核心 API',
           items: [
-            { text: 'Pipeline', link: '/api/pipeline' },
-            { text: 'SceneDetect', link: '/api/scene-detect' },
-            { text: 'Calibrator', link: '/api/calibrator' },
-            { text: 'Exporter', link: '/api/exporter' },
-            { text: 'Commands', link: '/api/commands' },
+            { text: 'Go Services 绑定', link: '/api/commands' },
+            { text: 'Pipeline 管线引擎', link: '/api/pipeline' },
+            { text: 'SceneDetect 场景检测', link: '/api/scene-detect' },
+            { text: 'Calibrator 时间轴校准', link: '/api/calibrator' },
+            { text: 'Exporter 字幕导出器', link: '/api/exporter' },
           ],
         },
       ],
       '/': [
-        { text: '指南', link: '/guide/getting-started' },
-        { text: '架构', link: '/architecture' },
-        { text: '改造计划', link: '/refactor-plan' },
-        { text: '开发者', link: '/developer-guide' },
-        { text: 'API', link: '/api/pipeline' },
+        { text: '快速开始', link: '/guide/getting-started' },
+        { text: '系统架构', link: '/architecture' },
+        { text: 'Go Services API', link: '/api/commands' },
+        { text: '开发者指南', link: '/developer-guide' },
         { text: '更新日志', link: '/changelog' },
       ],
     },
@@ -59,13 +70,13 @@ export default defineConfig({
     ],
 
     footer: {
-      message: 'Released under the MIT License.',
+      message: '基于 Wails v3 + Go + Vue 3 构建 · Released under the MIT License.',
       copyright: 'Copyright © 2026 Agions',
     },
 
     editLink: {
       pattern: 'https://github.com/Agions/VidGlyph/edit/main/docs/:path',
-      text: 'Edit this page on GitHub',
+      text: '在 GitHub 上编辑此页',
     },
   },
 

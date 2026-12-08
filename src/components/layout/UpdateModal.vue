@@ -4,9 +4,9 @@
       v-if="isOpen"
       class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md transition-opacity duration-200"
     >
-      <div class="relative w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+      <div class="nle-modal-dialog relative w-full max-w-lg overflow-hidden flex flex-col">
         <!-- Top Banner Header -->
-        <div class="px-6 py-5 bg-gradient-to-r from-emerald-950/80 via-slate-900 to-indigo-950/80 border-b border-slate-800 flex items-center justify-between">
+        <div class="nle-modal-header px-6 py-5 flex items-center justify-between">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shadow-inner">
               <svg class="w-6 h-6 stroke-current" fill="none" viewBox="0 0 24 24">

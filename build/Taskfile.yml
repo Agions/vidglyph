@@ -1,0 +1,23 @@
+version: '3'
+
+tasks:
+  build:frontend:
+    summary: Build the frontend project
+    sources:
+      - "src/**/*"
+      - "index.html"
+      - "package.json"
+    generates:
+      - "dist/**/*"
+    cmds:
+      - ./node_modules/.bin/vite build
+
+  dev:frontend:
+    summary: Runs the Vite frontend dev server
+    cmds:
+      - ./node_modules/.bin/vite --host 127.0.0.1 --port ${WAILS_VITE_PORT:-9245} --strictPort
+
+  generate:bindings:
+    summary: Generates TypeScript bindings for Go services
+    cmds:
+      - wails3 generate bindings -ts -d src/bindings

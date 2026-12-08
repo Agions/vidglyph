@@ -6,6 +6,7 @@
  */
 
 export { TauriBridge } from './tauriBridge'
+export { WailsBridge } from './wailsBridge'
 export type {
   DetectedROI,
   NativeOCRResult,

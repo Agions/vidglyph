@@ -1,7 +1,7 @@
 <template>
-  <div class="flex flex-col w-full h-full bg-slate-900/80 backdrop-blur-xl border border-slate-800/90 rounded-xl overflow-hidden shadow-2xl">
+  <div class="nle-inspector-shell flex flex-col w-full h-full rounded-[10px] overflow-hidden">
     <!-- 顶部 Header 工具条 -->
-    <div class="flex items-center justify-between px-4 py-3 bg-slate-950/90 border-b border-slate-800/80">
+    <div class="nle-inspector-header flex items-center justify-between px-3.5 py-2.5">
       <div class="flex items-center gap-2">
         <svg class="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
@@ -30,7 +30,30 @@
       </div>
 
       <!-- 快速导出 & AI 润色菜单 Dropdown -->
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5">
+        <!-- 撤销 / 重做按钮 -->
+        <button
+          v-if="subtitleStore.subtitleCount > 0 || subtitleStore.canUndo || subtitleStore.canRedo"
+          :disabled="!subtitleStore.canUndo"
+          class="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-300 rounded-lg border border-slate-700 transition cursor-pointer disabled:cursor-not-allowed"
+          title="撤销 (⌘Z / Ctrl+Z)"
+          @click="subtitleStore.undo()"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+          </svg>
+        </button>
+        <button
+          v-if="subtitleStore.subtitleCount > 0 || subtitleStore.canUndo || subtitleStore.canRedo"
+          :disabled="!subtitleStore.canRedo"
+          class="p-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-300 rounded-lg border border-slate-700 transition cursor-pointer disabled:cursor-not-allowed"
+          title="重做 (⌘⇧Z / Ctrl+Shift+Z)"
+          @click="subtitleStore.redo()"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10H11a8 8 0 00-8 8v2m18-10l-6 6m6-6l-6-6" />
+          </svg>
+        </button>
         <!-- AI 智能润色按键 -->
         <button
           v-if="subtitleStore.subtitleCount > 0 && !isAiRunning"
@@ -114,7 +137,7 @@
     </div>
 
     <!-- 搜索与筛选工具条 -->
-    <div v-if="subtitleStore.subtitleCount > 0" class="px-4 py-2.5 bg-slate-950/80 border-b border-slate-800/80 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+    <div v-if="subtitleStore.subtitleCount > 0" class="nle-inspector-filter px-3.5 py-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
       <div class="relative flex-1">
         <svg class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
@@ -218,13 +241,20 @@
         v-for="(item, position) in visibleSubtitles"
         :key="item.id"
         :class="[
-          'group flex flex-col gap-2 p-3 rounded-xl transition-all cursor-pointer border',
+          'nle-cue-card group relative flex flex-col gap-2 p-3 pl-4 rounded-lg transition-all cursor-pointer border overflow-hidden',
           item.id === activeSubtitleId
-            ? 'bg-emerald-950/30 border-emerald-500/80 shadow-lg shadow-emerald-950/60 ring-1 ring-emerald-500/30'
-            : 'bg-slate-950/70 hover:bg-slate-950/95 border-slate-800/80 hover:border-slate-700/90'
+            ? 'is-active'
+            : getConfidenceLevel(item.confidence) === 'low'
+            ? 'is-low'
+            : 'is-default'
         ]"
         @click="seekToSubtitle(item.startTime)"
       >
+        <!-- 左侧置信度热力条 -->
+        <div
+          class="absolute left-0 top-0 bottom-0 w-1"
+          :style="{ background: getConfidenceHeatmap(item.confidence) }"
+        ></div>
         <!-- 卡片 Top 时间码 & 置信度 Badge -->
         <div class="flex items-center justify-between text-xs font-mono">
           <div class="flex items-center gap-2">
@@ -321,6 +351,7 @@ import { useSecurityStore } from '../../stores';
 import { TimecodeConverter } from '../../utils/TimecodeConverter';
 import { SubtitleExporter, type ExportFormat } from '../../utils/SubtitleExporter';
 import { filterSubtitleItems, findSubtitleAtTime, type ConfidenceFilter } from '../../utils/subtitleSearch';
+import { getConfidenceHeatmap, getConfidenceLevel } from '../../utils/confidence';
 import CorrectionDiffModal, { type DiffEntry } from './CorrectionDiffModal.vue';
 import { TauriBridge } from '../../services';
 import {
@@ -642,3 +673,49 @@ async function exportAs(format: ExportFormat) {
   }
 }
 </script>
+
+<style lang="scss" scoped>
+.nle-inspector-shell {
+  background: linear-gradient(180deg, #131621 0%, #0e1018 100%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+}
+
+.nle-inspector-header {
+  background: rgba(18, 22, 33, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+.nle-inspector-filter {
+  background: rgba(14, 17, 25, 0.9);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.nle-cue-card {
+  &.is-default {
+    background: rgba(24, 28, 40, 0.85);
+    border-color: rgba(255, 255, 255, 0.07);
+
+    &:hover {
+      background: rgba(32, 37, 52, 0.92);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+  }
+
+  &.is-low {
+    background: rgba(245, 158, 11, 0.08);
+    border-color: rgba(245, 158, 11, 0.42);
+
+    &:hover {
+      border-color: rgba(245, 158, 11, 0.72);
+    }
+  }
+
+  &.is-active {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.7);
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.14);
+  }
+}
+</style>

@@ -1,32 +1,31 @@
 // ============================================
-// VidGlyph Design System v2.0 - Variables
-// ============================================
+// VidGlyph Design System v3.0 - Obsidian Optical Studio
 // ============================================
 
-// ── Color Palette (OKLCH for perceptual uniformity) ────────────────
-// Primary: Luminous Electric Cyan & Emerald Studio Accent
-$primary: #06B6D4;
-$primary-dim: rgba(6, 182, 212, 0.2);
-// Secondary: Vivid Emerald Studio Accent
+// ── Color Palette ────────────────
+// Primary: Luminous Studio Sky
+$primary: #38BDF8;
+$primary-dim: rgba(56, 189, 248, 0.16);
+// Secondary: Precision Emerald
 $secondary: #10B981;
-$secondary-dim: rgba(16, 185, 129, 0.2);
-// Accent: Sleek Electric Indigo
-$accent: #6366F1;
-$accent-dim: rgba(99, 102, 241, 0.2);
+$secondary-dim: rgba(16, 185, 129, 0.16);
+// Accent: Electric Violet / Indigo
+$accent: #818CF8;
+$accent-dim: rgba(129, 140, 248, 0.18);
 
-// Neutral palette - Studio Obsidian / Deep Navy Space Titanium
-$gray-950: #060911;   // deepest obsidian canvas
-$gray-900: #0B111E;   // studio surface bg  
-$gray-850: #111A2E;   // module container bg
-$gray-800: #18233C;   // elevated card / inspector deck
-$gray-750: #202E4E;   // overlay / interactive hover
-$gray-700: #2D3D64;   // precision borders
-$gray-600: #4B5E88;   // muted borders and subtle text
-$gray-500: #7184AC;   // secondary text
-$gray-400: #94A3C4;   // placeholder
+// Neutral palette - OLED Obsidian & Carbon Studio
+$gray-950: #090A0F;   // deepest obsidian shell
+$gray-900: #11131A;   // studio panel surface
+$gray-850: #151822;   // recessed deck
+$gray-800: #181C27;   // elevated card / inspector
+$gray-750: #202534;   // interactive hover
+$gray-700: #242A3A;   // hairline precision border
+$gray-600: #333B50;   // active / focus border
+$gray-500: #6B768C;   // muted text
+$gray-400: #94A0B8;   // secondary / placeholder
 $gray-300: #CBD5E1;   // tertiary text
-$gray-200: #E2E8F0;   // primary text
-$gray-100: #F8FAFC;   // crisp white text
+$gray-200: #E5EBF5;   // primary text
+$gray-100: #F8FAFC;   // high-contrast white
 
 // Semantic aliases
 $bg-base:     $gray-950;
@@ -41,11 +40,11 @@ $text-primary:   $gray-100;
 $text-secondary: $gray-300;
 $text-muted:     $gray-500;
 
-// Status colors (OKLCH-based for consistency)
-$success: #30D158;
-$warning: #FFD60A;
-$error:   #FF453A;
-$info:    #64D2FF;
+// Status colors (Pro NLE Studio)
+$success: #10B981;
+$warning: #F59E0B;
+$error:   #F43F5E;
+$info:    #06B6D4;
 
 // Confidence indicator colors (vivid, not washed out)
 $conf-high: #34D399;  // emerald

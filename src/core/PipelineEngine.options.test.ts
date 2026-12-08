@@ -145,4 +145,51 @@ describe('PipelineEngine 参数化提取', () => {
     ).rejects.toThrow('大于 0')
     expect(progress).toEqual([])
   })
+
+  it('相同 ROI 像素帧命中 LRUCache，避免重复调用 OCR', async () => {
+    const { state, added } = createState(LOCAL)
+    const recognizeSpy = vi.fn(async () => [
+      { id: 'dup', startTime: 0, endTime: 0, text: '重复帧字幕', confidence: 92 },
+    ])
+    const { resolver } = createResolver(recognizeSpy)
+
+    // 构造支持 getImageData 的 mock 画布，返回高对比度条纹像素矩阵（避免被空帧检测跳过）
+    const pixelBuf = new Uint8ClampedArray(40 * 40 * 4)
+    for (let y = 0; y < 40; y++) {
+      for (let x = 0; x < 40; x++) {
+        const idx = (y * 40 + x) * 4
+        const val = (Math.floor(x / 2) + Math.floor(y / 2)) % 2 === 0 ? 20 : 240
+        pixelBuf[idx] = val
+        pixelBuf[idx + 1] = val
+        pixelBuf[idx + 2] = val
+        pixelBuf[idx + 3] = 255
+      }
+    }
+    const origCreateElement = document.createElement.bind(document)
+    const createSpy = vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+      if (tag === 'canvas') {
+        return {
+          width: 40,
+          height: 40,
+          getContext: () => ({
+            drawImage: vi.fn(),
+            getImageData: () => ({ data: pixelBuf, width: 40, height: 40 }),
+          }),
+        } as unknown as HTMLCanvasElement
+      }
+      return origCreateElement(tag)
+    })
+
+    try {
+      const pipeline = new PipelineEngine(state, resolver)
+      const result = await pipeline.startExtraction(createVideo(3), ROI, { sampleInterval: 1 })
+
+      expect(result).toBe('completed')
+      // 3 秒视频按 1 秒步长抽 3 帧，相同 ROI 像素仅第 1 帧调用 OCR，其余 2 帧命中缓存
+      expect(recognizeSpy).toHaveBeenCalledTimes(1)
+      expect(added.flat()).toHaveLength(3)
+    } finally {
+      createSpy.mockRestore()
+    }
+  })
 })

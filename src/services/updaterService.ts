@@ -1,12 +1,14 @@
 /**
  * @file updaterService.ts
- * @description Tauri 2.x 自动更新服务。
- * 封装客户端底层版本检测、GitHub Releases 描述文件比对、升级补丁解压替换与自动重启。
+ * @description 自动更新检测服务（基于 GitHub Releases API 比对最新版本）。
  */
 
-import { TauriBridge } from './tauriBridge';
-import type { DownloadEvent } from '@tauri-apps/plugin-updater';
 import { logger } from '../utils/logger';
+
+export interface DownloadEvent {
+  event: 'Started' | 'Progress' | 'Finished';
+  data?: { contentLength?: number; chunkLength?: number };
+}
 
 export interface UpdateHandle {
   downloadAndInstall(onEvent?: (event: DownloadEvent) => void): Promise<void>;
@@ -37,28 +39,7 @@ export class UpdaterService {
       currentVersion: this.CURRENT_VERSION,
     };
 
-    if (TauriBridge.isTauriEnv()) {
-      try {
-        const modName = '@tauri-apps/plugin-updater';
-        const updaterMod: typeof import('@tauri-apps/plugin-updater') = await import(/* @vite-ignore */ modName);
-        const checkFn = updaterMod.check;
-        if (typeof checkFn === 'function') {
-          const update = await checkFn();
-          if (update && update.available) {
-            info.available = true;
-            info.version = update.version;
-            info.notes = update.body || '包含性能优化与已知问题修复。';
-            info.pubDate = update.date;
-            info.rawUpdateObj = update;
-            return info;
-          }
-        }
-      } catch (err) {
-        logger.warn('UpdaterService', 'Tauri Native Updater 检测跳过，降级至 GitHub API 检测', err);
-      }
-    }
-
-    // 网页模式或原生态检查异常时的 GitHub API 检查兜底
+    // 通过 GitHub Releases API 检查最新版本
     try {
       const response = await fetch('https://api.github.com/repos/Agions/VidGlyph/releases/latest');
       if (response.ok) {

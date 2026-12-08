@@ -6,7 +6,8 @@ export default defineConfig({
   plugins: [vue()],
   resolve: {
     alias: {
-      '@': resolve(__dirname, 'src')
+      '@': resolve(__dirname, 'src'),
+      '@wailsio/runtime': '/Users/zfkc/go/pkg/mod/github.com/wailsapp/wails/v3@v3.0.0-beta.6/internal/runtime/desktop/@wailsio/runtime/src/index.ts'
     }
   },
   css: {
@@ -19,11 +20,9 @@ export default defineConfig({
   },
   clearScreen: false,
   server: {
+    host: '127.0.0.1',
     port: 1420,
-    strictPort: true,
-    watch: {
-      ignored: ['**/src-tauri/**']
-    }
+    strictPort: true
   },
   build: {
     target: 'esnext',

@@ -1,8 +1,8 @@
 <template>
   <div v-if="isOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 select-none" @click.self="$emit('close')">
-    <div ref="dialogRef" class="w-full max-w-lg bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
+    <div ref="dialogRef" class="nle-modal-dialog w-full max-w-lg overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
       <!-- Modal Header -->
-      <div class="flex items-center justify-between px-6 py-4 bg-slate-950 border-b border-slate-800">
+      <div class="nle-modal-header flex items-center justify-between px-6 py-4">
         <h3 id="settings-title" class="text-sm font-bold text-slate-100 flex items-center gap-2">
           <svg class="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>

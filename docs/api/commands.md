@@ -1,244 +1,70 @@
-# Commands
+# Go Services 与 IPC 绑定 API
 
-Tauri 后端命令列表，前端通过 `invoke()` 调用。
-
----
-
-## 视频处理
-
-### `get_video_metadata`
-
-获取视频元数据。
-
-**参数：**
-```typescript
-{
-  path: string  // 视频文件路径
-}
-```
-
-**返回值：**
-```typescript
-{
-  path: string
-  width: number
-  height: number
-  duration: number
-  fps: number
-  total_frames: number
-  codec: string
-}
-```
-
-**示例：**
-```typescript
-const meta = await invoke<VideoMeta>('get_video_metadata', {
-  path: '/path/to/video.mp4'
-})
-```
+VidGlyph 通过 Wails v3 将 6 大 Go Service 暴露为强类型 TypeScript 绑定（位于 `src/bindings/vidglyph/internal/service/`），由 `WailsBridge` 统一封装调用。
 
 ---
 
-### `detect_scenes`
+## 1. SystemService (`internal/service/system.go`)
 
-场景检测，返回场景变化帧号列表。
-
-**参数：**
-```typescript
-{
-  videoPath: string
-  config: {
-    threshold: number      // 检测阈值 (0-1)
-    min_scene_length: number  // 最小场景长度（帧）
-    frame_interval: number    // 帧间隔
-    multi_pass: boolean       // 是否多通道
-  }
-}
-```
-
-**返回值：** `number[]` — 场景变化帧号数组
+| 方法 | 返回类型 | 说明 |
+| :--- | :--- | :--- |
+| `CheckSystemDependencies()` | `SystemDependencies` | 检测 `ffmpeg`、`ffprobe`、`tesseract` 是否可用及版本信息 |
+| `CheckGpuCapability()` | `GpuCapability` | 探测 FFmpeg 支持的硬件加速后端并推荐首选加速方案（如 `videotoolbox`） |
+| `CheckNativeOcrReady()` | `NativeOcrStatus` | 检查 `~/.vidglyph/models/` 下 PP-OCRv4 模型文件就绪状态 |
+| `GetTesseractLanguages()` | `string[]` | 列出本机已安装的 Tesseract OCR 语言包 |
 
 ---
 
-### `extract_frame_at_time`
+## 2. VideoService (`internal/service/video.go`)
 
-提取指定时间的帧。
-
-**参数：**
-```typescript
-{
-  path: string        // 视频路径
-  timestampSecs: number  // 时间戳（秒）
-}
-```
-
-**返回值：** `string` — 临时 PNG 文件路径
+| 方法 | 参数 | 说明 |
+| :--- | :--- | :--- |
+| `GetVideoMetadata(filePath)` | `filePath: string` | 调用 `ffprobe` 解析分辨率、时长、帧率、总帧数与视频编码 |
+| `ExtractFrameAtTime(filePath, timestamp)` | `filePath: string, timestamp: number` | 通过 FFmpeg 内存管道抽取指定时间戳单帧并返回 Base64 PNG |
+| `DetectScenes(filePath, config)` | `filePath: string, config: SceneDetectionConfig` | 利用 FFmpeg `select='gt(scene,...)',showinfo` 滤镜检测镜头切换点 |
+| `AutoDetectROI(filePath, timestamp, width, height)` | 路径、时间点与视频尺寸 | 抽取单帧并基于底部区域水平梯度边缘密度自动计算字幕带 ROI（0~100 百分比） |
 
 ---
 
-## 文件操作
+## 3. PipelineService (`internal/service/pipeline.go`)
 
-### `open_file_dialog`
+| 方法 | 参数 | 说明 |
+| :--- | :--- | :--- |
+| `StartNativePipeline(req)` | `NativePipelineRequest` | 启动带 `context.Context` 控制的异步流式提取任务，返回 `taskId` |
+| `CancelNativePipeline(taskId)` | `taskId: string` | 级联取消正在执行的 FFmpeg 与 OCR 任务 |
 
-打开文件选择对话框。
+### 实时推送事件（Wails Events）
 
-**参数：**
-```typescript
-{
-  filters?: Array<{
-    name: string
-    extensions: string[]
-  }>
-  multiple?: boolean
-}
-```
-
-**返回值：** `string | string[] | null`
+| 事件名称 | 触发频率 / 时机 | 载荷关键字段 |
+| :--- | :--- | :--- |
+| `vidglyph://pipeline-progress` | 每 `100ms` 节流推送 | `taskId`, `currentTime`, `totalTime`, `percent`, `framesProcessed`, `framesSkipped`, `subtitlesCount` |
+| `vidglyph://pipeline-subtitle` | 合并生成新字幕条目时 | `taskId`, `subtitle { index, id, start_time, end_time, text, confidence, language }` |
+| `vidglyph://pipeline-finished` | 任务完成 / 取消 / 异常 | `taskId`, `status`, `totalFrames`, `framesProcessed`, `framesSkipped`, `subtitlesCount`, `elapsedMs` |
 
 ---
 
-### `save_file_dialog`
+## 4. StorageService (`internal/service/storage.go`)
 
-打开保存文件对话框。
-
-**参数：**
-```typescript
-{
-  defaultPath?: string
-  filters?: Array<{
-    name: string
-    extensions: string[]
-  }>
-}
-```
-
-**返回值：** `string | null`
+| 方法 | 说明 |
+| :--- | :--- |
+| `SaveProject(project, subtitles)` | 原子保存工程元数据与字幕记录至 `~/.vidglyph/data/projects/` |
+| `LoadProject(projectID)` | 按 ID 读取工程详情与字幕列表 |
+| `ListProjects()` | 按更新时间倒序返回全部已保存工程 |
+| `DeleteProject(projectID)` | 删除指定工程记录 |
+| `SaveBatchTask(task)` / `ListBatchTasks()` | 保存与查询批量生产线任务记录 |
+| `ExportProjectBundle(projectID, destPath)` | 导出便携式 `.vidglyph` 工程包 |
+| `ImportProjectBundle(bundlePath)` | 导入 `.vidglyph` 工程包并写入本地工程库 |
 
 ---
 
-### `read_text_file`
+## 5. KeyringService & FileService
 
-读取文本文件。
-
-**参数：**
-```typescript
-{
-  path: string
-}
-```
-
-**返回值：** `string`
+- **KeyringService**（`internal/service/keyring.go`）：`SaveSecureCredential`、`GetSecureCredential`、`DeleteSecureCredential`，优先写入操作系统钥匙串（`go-keyring`），受限环境自动降级至内存保护存储。
+- **FileService**（`internal/service/file.go`）：`OpenVideoFileDialog`、`SaveSubtitlesFileDialog`、`ReadTextFile`、`WriteTextFile`。
 
 ---
 
-### `write_text_file`
+## 6. 本地媒体 HTTP 中间件 (`internal/media/handler.go`)
 
-写入文本文件。
-
-**参数：**
-```typescript
-{
-  path: string
-  content: string
-}
-```
-
-**返回值：** `void`
-
----
-
-### `get_file_info`
-
-获取文件信息。
-
-**参数：**
-```typescript
-{
-  path: string
-}
-```
-
-**返回值：**
-```typescript
-{
-  path: string
-  size: number
-  isFile: boolean
-  isDirectory: boolean
-}
-```
-
----
-
-## 系统检测
-
-### `check_dependencies`
-
-检查系统依赖（FFmpeg、Node.js、Python 等）。
-
-**参数：** 无
-
-**返回值：**
-```typescript
-{
-  ffmpeg: boolean
-  node: boolean
-  python: boolean
-  paddleocr: boolean
-}
-```
-
----
-
-### `get_tesseract_languages`
-
-获取 Tesseract 已安装的语言包。
-
-**参数：** 无
-
-**返回值：** `string[]` — 语言代码数组
-
----
-
-## 字幕导出
-
-### `export_subtitles`
-
-导出字幕到文件。
-
-**参数：**
-```typescript
-{
-  subtitles: Subtitle[]
-  format: 'srt' | 'vtt' | 'ass' | 'ssa' | 'json' | 'csv' | 'txt' | 'lrc' | 'sbv'
-  outputPath: string
-}
-```
-
-**返回值：** `void`
-
----
-
-## 调用示例
-
-```typescript
-import { invoke } from '@tauri-apps/api/core'
-
-// 获取视频元数据
-const meta = await invoke<VideoMeta>('get_video_metadata', {
-  path: videoPath
-})
-
-// 场景检测
-const scenes = await invoke<number[]>('detect_scenes', {
-  videoPath,
-  config: { threshold: 0.3, min_scene_length: 30, frame_interval: 2, multi_pass: false }
-})
-
-// 导出字幕
-await invoke('export_subtitles', {
-  subtitles,
-  format: 'srt',
-  outputPath: './output.srt'
-})
-```
+- **端点**：`GET /local-media?path=<URL编码后的绝对路径>`
+- **特性**：校验绝对路径与音视频/图片扩展名白名单，支持标准 `Range: bytes=start-end` 请求头与 `206 Partial Content` 分片流式响应。

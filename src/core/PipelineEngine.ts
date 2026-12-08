@@ -8,9 +8,12 @@
  * - 单帧失败不中断整轮任务，失败与过滤数量汇总到 `ExtractionRunSummary`。
  */
 
-import type { NormalizedROI } from '@/services/ocr/IOCREngine'
+import type { NormalizedROI, OCRItem } from '@/services/ocr/IOCREngine'
 import { TauriBridge } from '@/services/tauriBridge'
+import { AdaptiveEmptyDetector } from '@/utils/detection'
+import { LRUCache } from '@/utils/lru-cache'
 import { logger } from '@/utils/logger'
+import { getCalibrator, langToScript } from './Calibrator'
 import {
   DEFAULT_EXTRACTION_OPTIONS,
   mergeExtractionOptions,
@@ -138,6 +141,10 @@ export class PipelineEngine implements ExtractionUseCase {
       const ctx = canvas.getContext('2d') as CanvasRenderingContext2D | null
       if (!ctx) throw new Error('无法创建视频帧处理画布')
 
+      const emptyDetector = new AdaptiveEmptyDetector()
+      const calibrator = getCalibrator()
+      const frameOcrCache = new LRUCache<string, OCRItem[]>(128)
+
       for (let step = 0; step < totalSteps; step++) {
         if (this.isCancelRequested) break
 
@@ -148,10 +155,60 @@ export class PipelineEngine implements ExtractionUseCase {
 
         ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height)
 
+        // 自适应空帧跳过 & ROI 帧指纹读取
+        let shouldSkipEmpty = false
+        let frameSignature: string | null = null
+        if (typeof ctx.getImageData === 'function') {
+          try {
+            const frameData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+            if (frameData && frameData.data) {
+              const percentRoi = {
+                x: roi.x * 100,
+                y: roi.y * 100,
+                width: roi.width * 100,
+                height: roi.height * 100,
+              }
+              shouldSkipEmpty = emptyDetector.isEmpty(frameData, percentRoi)
+              if (!shouldSkipEmpty) {
+                frameSignature = this.computeRoiSignature(frameData, roi)
+              }
+            }
+          } catch {
+            // 跨域或受限画布忽略像素预检，直接进入 OCR
+          }
+        }
+
+        if (shouldSkipEmpty) {
+          summary.framesSkipped += 1
+          const percent = Math.min(100, Math.round(((step + 1) / totalSteps) * 100))
+          this.state.setProgress(percent)
+          continue
+        }
+
         try {
-          const results = await ocrEngine.recognizeFrame(canvas, roi)
-          const kept = (results ?? []).filter((item) => item.confidence >= effective.minConfidence)
-          summary.filteredByConfidence += (results?.length ?? 0) - kept.length
+          let calibrated = frameSignature ? frameOcrCache.get(frameSignature) : undefined
+          if (!calibrated) {
+            const results = await ocrEngine.recognizeFrame(canvas, roi)
+            calibrated = (results ?? []).map((item) => {
+              const isPercentScale = item.confidence > 1
+              const rawNorm = isPercentScale ? item.confidence / 100 : item.confidence
+              const { confidence: nextNorm } = calibrator.calibrateEnhanced(
+                item.text,
+                rawNorm,
+                langToScript(effective.language),
+              )
+              return {
+                ...item,
+                confidence: isPercentScale ? Math.round(nextNorm * 100) : nextNorm,
+              }
+            })
+            if (frameSignature) {
+              frameOcrCache.set(frameSignature, calibrated)
+            }
+          }
+
+          const kept = calibrated.filter((item) => item.confidence >= effective.minConfidence)
+          summary.filteredByConfidence += calibrated.length - kept.length
 
           if (kept.length > 0) {
             const timedResults = kept.map((result) => ({
@@ -320,5 +377,32 @@ export class PipelineEngine implements ExtractionUseCase {
       const fallbackTimer = setTimeout(finish, SEEK_FALLBACK_MS)
       videoElement.addEventListener('seeked', onSeeked, { once: true })
     })
+  }
+
+  /** 计算 ROI 区域轻量像素指纹，用于 LRUCache 命中重复帧 */
+  private computeRoiSignature(
+    frameData: { data: Uint8ClampedArray; width: number; height: number },
+    roi: NormalizedROI,
+  ): string {
+    const { data, width, height } = frameData
+    const x0 = Math.max(0, Math.floor(roi.x * width))
+    const y0 = Math.max(0, Math.floor(roi.y * height))
+    const xEnd = Math.min(width, Math.ceil((roi.x + roi.width) * width))
+    const yEnd = Math.min(height, Math.ceil((roi.y + roi.height) * height))
+    const rw = Math.max(1, xEnd - x0)
+    const rh = Math.max(1, yEnd - y0)
+
+    let hash = 2166136261
+    const stepX = Math.max(1, Math.floor(rw / 8))
+    const stepY = Math.max(1, Math.floor(rh / 4))
+    for (let y = y0; y < yEnd; y += stepY) {
+      for (let x = x0; x < xEnd; x += stepX) {
+        const idx = (y * width + x) * 4
+        const luma = (data[idx] + data[idx + 1] + data[idx + 2]) >> 2
+        hash ^= luma
+        hash = Math.imul(hash, 16777619)
+      }
+    }
+    return `${rw}x${rh}:${hash >>> 0}`
   }
 }

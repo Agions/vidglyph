@@ -270,3 +270,16 @@ body,
     background-color $duration-normal $ease-out-expo,
     color $duration-normal $ease-out-expo;
 }
+
+// ── Pro NLE Studio Shared Modal Surfaces ─────────────────────
+.nle-modal-dialog {
+  background: $bg-surface;
+  border: 1px solid $border;
+  border-radius: 10px;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65);
+}
+
+.nle-modal-header {
+  background: #12161f;
+  border-bottom: 1px solid $border;
+}

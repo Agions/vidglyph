@@ -43,6 +43,42 @@ export const useSubtitleStore = defineStore('subtitle', () => {
   // 选中的字幕 ID
   const selectedSubtitleId = ref<string | null>(null);
 
+  // ─── 撤销 / 重做命令历史栈 (Command Snapshot Stack) ──────────────
+  const MAX_HISTORY = 50;
+  const undoStack = ref<OCRItem[][]>([]);
+  const redoStack = ref<OCRItem[][]>([]);
+
+  function cloneSubtitles(list: OCRItem[]): OCRItem[] {
+    return list.map((item) => ({ ...item }));
+  }
+
+  function pushHistory() {
+    undoStack.value.push(cloneSubtitles(subtitles.value));
+    if (undoStack.value.length > MAX_HISTORY) {
+      undoStack.value.shift();
+    }
+    redoStack.value = [];
+  }
+
+  const canUndo = computed(() => undoStack.value.length > 0);
+  const canRedo = computed(() => redoStack.value.length > 0);
+
+  function undo(): boolean {
+    const prev = undoStack.value.pop();
+    if (!prev) return false;
+    redoStack.value.push(cloneSubtitles(subtitles.value));
+    subtitles.value = prev;
+    return true;
+  }
+
+  function redo(): boolean {
+    const next = redoStack.value.pop();
+    if (!next) return false;
+    undoStack.value.push(cloneSubtitles(subtitles.value));
+    subtitles.value = next;
+    return true;
+  }
+
   /** 添加新的字幕条目并自动去重/融合（支持模糊相似度与时序融合） */
   function addSubtitles(items: OCRItem[]) {
     for (const item of items) {
@@ -69,18 +105,24 @@ export const useSubtitleStore = defineStore('subtitle', () => {
   /** 更新某条字幕文本 */
   function updateSubtitleText(id: string, newText: string) {
     const target = subtitles.value.find((s) => s.id === id);
-    if (target) {
+    if (target && target.text !== newText) {
+      pushHistory();
       target.text = newText;
     }
   }
 
   /** 删除某条字幕 */
   function removeSubtitle(id: string) {
+    if (!subtitles.value.some((s) => s.id === id)) return;
+    pushHistory();
     subtitles.value = subtitles.value.filter((s) => s.id !== id);
   }
 
   /** 清空当前字幕列表 */
   function clearSubtitles() {
+    if (subtitles.value.length > 0) {
+      pushHistory();
+    }
     subtitles.value = [];
     progressPercent.value = 0;
   }
@@ -109,6 +151,10 @@ export const useSubtitleStore = defineStore('subtitle', () => {
     subtitles,
     selectedSubtitleId,
     subtitleCount,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
     addSubtitles,
     updateSubtitleText,
     removeSubtitle,

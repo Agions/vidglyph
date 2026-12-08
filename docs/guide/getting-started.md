@@ -1,84 +1,63 @@
 # 快速开始
 
-欢迎使用 VidGlyph！本文档将帮助你快速搭建开发环境并运行项目。
+本指南将帮助你在本地快速启动 **VidGlyph · 字映**（Wails v3 + Go 原生客户端）。
 
 ---
 
-## 🖼️ 应用界面概览
+## 1. 环境准备
 
-![VidGlyph 主工作台运行界面](/screenshots/app-studio-ui.jpg)
+| 依赖项 | 最低版本 | 用途 |
+| :--- | :--- | :--- |
+| **Go** | `1.25+` | 编译 Go 原生后端与 Wails v3 桌面容器 |
+| **Wails v3 CLI** | `v3.0.0-beta.6+` | 开发模式热重载、绑定生成与多端图标打包 |
+| **Node.js & pnpm** | Node `20+` / pnpm `9+` | 构建 Vue 3 + TypeScript 前端资源 |
+| **FFmpeg & FFprobe** | 任意现代版本 | 硬件加速解码、零临时文件抽帧管道与场景检测 |
+| **Tesseract**（可选） | `5.x` | 本地 CLI 管道 OCR 识别（推荐安装 `chi_sim` 与 `eng` 语言包） |
 
----
-
-## 环境要求
-
-| 依赖 | 版本要求 | 说明 |
-|:-----|:---------|:-----|
-| Node.js | 18+ | 前端运行环境 |
-| npm / pnpm | 9+ | 包管理器 |
-| Rust | 1.82+ | 后端编译环境 |
-| FFmpeg | 6+ | 视频元数据提取 |
-
----
-
-## 安装步骤
-
-### 1. 克隆仓库
+### macOS 一键安装依赖
 
 ```bash
+brew install go ffmpeg tesseract tesseract-lang pnpm
+go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+```
+
+---
+
+## 2. 启动开发模式
+
+```bash
+# 克隆仓库
 git clone https://github.com/Agions/VidGlyph.git
 cd VidGlyph
-```
 
-### 2. 安装前端依赖
-
-```bash
+# 安装前端依赖
 pnpm install
+
+# 启动 Wails v3 + Vite 热重载开发模式
+pnpm dev:go
 ```
 
-### 3. 运行开发环境
-
-```bash
-pnpm dev
-```
+`pnpm dev:go` 会自动读取 `build/config.yml` 与 `Taskfile.yml`，同步拉起 Vite 前端开发服务（自动绑定 `127.0.0.1` 与动态端口 `WAILS_VITE_PORT`）及 macOS 原生窗口。
 
 ---
 
-## 项目验证
-
-### 前端质量门禁
+## 3. 编译生产级客户端
 
 ```bash
-# 类型检查
-pnpm exec vue-tsc --noEmit
+# 构建前端产物并编译单一 Go 原生二进制
+pnpm build:go
+```
 
-# 代码规范
-pnpm lint
+构建完成后可直接运行生成的原生可执行文件，无需额外运行时依赖。
 
-# 单元测试
+---
+
+## 4. 运行测试套件
+
+```bash
+# 前端 406 项单元测试
 pnpm test
+
+# Go 后端服务与本地媒体中间件单元测试
+pnpm test:go
 ```
-
----
-
-## 目录结构
-
-```
-VidGlyph/
-├── src/                        # 前端源码
-│   ├── core/                   # 核心业务逻辑 (Pipeline, ROI, AICorrector)
-│   ├── services/               # OCR 引擎架构 (Local & Cloud, TauriBridge, UpdaterService)
-│   ├── stores/                 # Pinia 状态管理
-│   ├── components/             # Vue 组件 (Video, Subtitle, Layout)
-│   └── utils/                  # 工具函数 (Exporter, Timecode)
-├── src-tauri/                  # Rust 后端
-└── package.json
-```
-
----
-
-## 下一步
-
-- 阅读 [用户指南](/guide/workflow) 了解使用流程
-- 查看 [架构文档](/architecture) 了解系统设计
-- 阅读 [开发者指南](/developer-guide) 了解如何贡献代码

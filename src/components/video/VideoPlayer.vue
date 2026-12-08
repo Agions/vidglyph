@@ -1,10 +1,10 @@
 <template>
   <div
     ref="playerContainerRef"
-    class="relative flex flex-col w-full h-full bg-slate-950/80 rounded-xl overflow-hidden border border-slate-800/80 shadow-2xl backdrop-blur-md transition-all"
+    class="nle-player-shell relative flex flex-col w-full h-full rounded-[10px] overflow-hidden"
   >
     <!-- 顶部视频标尺 / 文件名信息与快速属性栏 -->
-    <div class="flex items-center justify-between px-4 py-2 bg-slate-900/85 backdrop-blur border-b border-slate-800/80 text-xs text-slate-300 select-none">
+    <div class="nle-player-bar flex items-center justify-between px-3.5 py-2 text-xs text-slate-300 select-none">
       <div class="flex items-center gap-2.5 font-mono">
         <span class="flex h-2 w-2 relative">
           <span v-if="subtitleStore.videoUrl || subtitleStore.videoPoster" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
@@ -33,8 +33,8 @@
 
     <!-- 视频预览区 & 拖拽放置 & ROI Overlay 覆盖层 -->
     <div
-      class="relative flex-1 bg-black/95 flex items-center justify-center overflow-hidden"
-      :class="{ 'ring-2 ring-emerald-500/50 bg-emerald-950/10': isDraggingOver }"
+      class="nle-monitor-stage relative flex-1 flex items-center justify-center overflow-hidden"
+      :class="{ 'is-dragging': isDraggingOver }"
       @dragover.prevent="isDraggingOver = true"
       @dragleave.prevent="isDraggingOver = false"
       @drop.prevent="onDropVideo"
@@ -42,36 +42,34 @@
       <!-- 视频未导入专业 Dark Studio 占位提示框 -->
       <div
         v-if="!subtitleStore.videoUrl && !subtitleStore.videoPoster"
-        class="flex flex-col items-center justify-center text-slate-400 gap-5 p-8 text-center select-none w-full max-w-lg cursor-pointer group"
+        class="nle-dropzone-card select-none"
         @click="triggerFileInput"
       >
-        <div class="relative w-24 h-24 rounded-2xl bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 group-hover:border-emerald-500/60 flex items-center justify-center shadow-xl group-hover:shadow-emerald-500/10 transition-all duration-300">
-          <!-- 装饰四角十字准心 -->
-          <div class="absolute -top-1.5 -left-1.5 w-3 h-3 border-t-2 border-l-2 border-emerald-500/40 rounded-tl"></div>
-          <div class="absolute -top-1.5 -right-1.5 w-3 h-3 border-t-2 border-r-2 border-emerald-500/40 rounded-tr"></div>
-          <div class="absolute -bottom-1.5 -left-1.5 w-3 h-3 border-b-2 border-l-2 border-emerald-500/40 rounded-bl"></div>
-          <div class="absolute -bottom-1.5 -right-1.5 w-3 h-3 border-b-2 border-r-2 border-emerald-500/40 rounded-br"></div>
-
-          <svg class="w-11 h-11 text-emerald-400/80 group-hover:text-emerald-400 group-hover:scale-105 transition-all duration-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+        <div class="nle-dropzone-icon-box">
+          <span class="nle-corner is-tl"></span>
+          <span class="nle-corner is-tr"></span>
+          <span class="nle-corner is-bl"></span>
+          <span class="nle-corner is-br"></span>
+          <svg class="nle-dropzone-svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
           </svg>
         </div>
 
-        <div class="space-y-2">
-          <p class="text-sm font-medium text-slate-200 group-hover:text-emerald-300 transition-colors">
+        <div class="nle-dropzone-copy">
+          <p class="nle-dropzone-title">
             拖拽视频文件至此处，或点击浏览本地文件
           </p>
-          <p class="text-xs text-slate-500">
-            支持无损本地解码，数据不出本机，保障隐私与版权安全
+          <p class="nle-dropzone-sub">
+            原生硬件解码直出内存管道 · 数据全程留存本地 · 快捷键 <kbd class="nle-kbd">⌘O</kbd>
           </p>
         </div>
 
         <!-- 格式胶囊矩阵 -->
-        <div class="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+        <div class="nle-format-pills">
           <span
             v-for="ext in ['MP4', 'MKV', 'MOV', 'WebM', 'TS', 'FLV', 'AVI']"
             :key="ext"
-            class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-slate-400 group-hover:border-slate-700 transition"
+            class="nle-format-pill"
           >
             {{ ext }}
           </span>
@@ -115,14 +113,11 @@
       />
     </div>
 
-    <!-- 底部视频控制栏与多轨时间轴 -->
+    <!-- 底部紧凑型传输控制栏 (Transport Bar) -->
     <div
       v-if="subtitleStore.videoUrl || subtitleStore.videoPoster"
-      class="px-4 py-3 bg-slate-900/95 backdrop-blur border-t border-slate-800/80 flex flex-col gap-2.5"
+      class="nle-transport-bar px-3.5 py-2.5 flex flex-col gap-2"
     >
-      <!-- 多轨音频波形与字幕时间轴轨道 -->
-      <WaveformTimeline />
-
       <!-- 主进度滑块 -->
       <div class="relative flex items-center group">
         <input
@@ -131,7 +126,7 @@
           :max="subtitleStore.videoDuration || 100"
           step="0.05"
           :value="subtitleStore.currentTime"
-          class="w-full h-1.5 bg-slate-800 accent-emerald-500 rounded-lg cursor-pointer transition-all hover:h-2"
+          class="w-full h-1 bg-slate-800 accent-cyan-400 rounded-lg cursor-pointer transition-all hover:h-1.5"
           @input="onSeek"
         />
       </div>
@@ -233,10 +228,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useSubtitleStore } from '../../stores';
 import VideoCanvasOverlay from './VideoCanvasOverlay.vue';
-import WaveformTimeline from './WaveformTimeline.vue';
 import { TimecodeConverter } from '../../utils/TimecodeConverter';
 import { useWorkspaceVideoImport } from '../../composables/useWorkspaceVideoImport';
 import { logger } from '../../utils/logger';
@@ -351,7 +345,16 @@ function onSeek(e: Event) {
   subtitleStore.currentTime = val;
 }
 
-// 暴露获取当前 Canvas 帧供 OCR Engine 使用
+watch(
+  () => subtitleStore.currentTime,
+  (nextTime) => {
+    if (videoRef.value && Math.abs(videoRef.value.currentTime - nextTime) > 0.15) {
+      videoRef.value.currentTime = nextTime;
+    }
+  }
+);
+
+// 暴露获取当前 Canvas 帧与播放控制供外部快捷键/OCR Engine 使用
 defineExpose({
   getCurrentFrameCanvas(): HTMLCanvasElement | null {
     if (!videoRef.value || videoRef.value.readyState < 2) return null;
@@ -364,6 +367,160 @@ defineExpose({
   },
   getVideoElement(): HTMLVideoElement | null {
     return videoRef.value;
-  }
+  },
+  togglePlay
 });
 </script>
+
+<style lang="scss" scoped>
+.nle-player-shell {
+  background: linear-gradient(180deg, #12151f 0%, #0d0f16 100%);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+}
+
+.nle-player-bar {
+  background: rgba(16, 19, 28, 0.92);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+.nle-monitor-stage {
+  background-color: #090b10;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(56, 189, 248, 0.08) 0%, transparent 56%),
+    radial-gradient(rgba(148, 163, 184, 0.11) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
+  transition: box-shadow 0.2s ease, background-color 0.2s ease;
+
+  &.is-dragging {
+    box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.65);
+    background-color: rgba(14, 28, 42, 0.95);
+  }
+}
+
+.nle-dropzone-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 40px 44px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(22, 26, 38, 0.72) 0%, rgba(14, 17, 25, 0.82) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  max-width: 500px;
+  width: calc(100% - 48px);
+  text-align: center;
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    border-color: rgba(56, 189, 248, 0.4);
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55), 0 0 28px rgba(56, 189, 248, 0.12);
+
+    .nle-dropzone-icon-box {
+      border-color: rgba(56, 189, 248, 0.55);
+      box-shadow: 0 0 24px rgba(56, 189, 248, 0.22);
+    }
+
+    .nle-dropzone-svg {
+      transform: translateY(-2px) scale(1.05);
+      color: #7dd3fc;
+    }
+  }
+}
+
+.nle-dropzone-icon-box {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.14) 0%, rgba(129, 140, 248, 0.1) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.22s ease;
+}
+
+.nle-corner {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-color: rgba(56, 189, 248, 0.65);
+  border-style: solid;
+  border-width: 0;
+
+  &.is-tl { top: -5px; left: -5px; border-top-width: 2px; border-left-width: 2px; border-top-left-radius: 4px; }
+  &.is-tr { top: -5px; right: -5px; border-top-width: 2px; border-right-width: 2px; border-top-right-radius: 4px; }
+  &.is-bl { bottom: -5px; left: -5px; border-bottom-width: 2px; border-left-width: 2px; border-bottom-left-radius: 4px; }
+  &.is-br { bottom: -5px; right: -5px; border-bottom-width: 2px; border-right-width: 2px; border-bottom-right-radius: 4px; }
+}
+
+.nle-dropzone-svg {
+  width: 32px;
+  height: 32px;
+  color: #38bdf8;
+  transition: transform 0.22s ease, color 0.22s ease;
+}
+
+.nle-dropzone-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.nle-dropzone-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #f1f5f9;
+}
+
+.nle-dropzone-sub {
+  font-size: 12px;
+  color: #8b97ad;
+  line-height: 1.5;
+}
+
+.nle-kbd {
+  display: inline-block;
+  font-family: $font-mono;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cbd5e1;
+  margin-left: 2px;
+}
+
+.nle-format-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.nle-format-pill {
+  font-family: $font-mono;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+}
+
+.nle-transport-bar {
+  background: rgba(16, 19, 28, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+</style>
