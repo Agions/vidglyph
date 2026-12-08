@@ -7,16 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag version (e.g., v0.0.1)'
+        description: 'Tag version (e.g., v0.0.2)'
         required: false
         type: string
 
-env:
-  CARGO_TERM_COLOR: always
+permissions:
+  contents: write
 
 jobs:
-  # ── Frontend (web build – shared by all platforms) ───────────────────────────
   build-web:
+    name: Build Frontend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 10
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -34,114 +34,124 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
-      - name: Build web
+      - name: Build web assets
         run: pnpm build
         env:
           CI: true
 
-      - name: Upload web build
+      - name: Upload dist artifact
         uses: actions/upload-artifact@v4
         with:
-          name: web-build
+          name: web-dist
           path: dist
 
-  # ── Tauri desktop app (one job per target) ───────────────────────────────────
-  build-tauri:
+  build-desktop:
+    name: Build ${{ matrix.label }}
     needs: build-web
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: ubuntu-24.04
-            args: ''
-            label: ubuntu-x64
-          - platform: windows-latest
-            args: ''
-            label: windows-x64
           - platform: macos-latest
-            args: --target aarch64-apple-darwin
-            label: macos-apple-silicon
+            goos: darwin
+            goarch: arm64
+            label: macos-arm64
+            ext: tar.gz
+          - platform: ubuntu-24.04
+            goos: linux
+            goarch: amd64
+            label: linux-x64
+            ext: tar.gz
+          - platform: windows-latest
+            goos: windows
+            goarch: amd64
+            label: windows-x64
+            ext: zip
 
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
-      - name: Download web build
+      - name: Download web assets
         uses: actions/download-artifact@v4
         with:
-          name: web-build
+          name: web-dist
           path: dist
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust cargo
-        uses: Swatinem/rust-cache@v2
+      - name: Setup Go
+        uses: actions/setup-go@v5
         with:
-          workspaces: src-tauri
+          go-version: '1.25'
 
-      - name: Install Linux build deps
-        if: startsWith(matrix.platform, 'ubuntu')
+      - name: Install Linux GTK4/WebKitGTK deps
+        if: matrix.goos == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libffmpegthumbnailer-dev \
-            libjpeg-dev \
-            libvips-dev \
-            libglib2.0-dev \
-            ffmpeg
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
 
-      - name: Build Tauri app
-        uses: tauri-apps/tauri-action@v0
+      - name: Build Go binary (macOS / Linux)
+        if: matrix.goos != 'windows'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          CGO_ENABLED: 1
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p release-out
+          go build -mod=mod -tags production -trimpath -ldflags="-w -s" -o release-out/vidglyph .
+          tar -czf VidGlyph_${{ matrix.label }}.tar.gz -C release-out vidglyph
+
+      - name: Build Go binary (Windows)
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        env:
+          CGO_ENABLED: 1
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          New-Item -ItemType Directory -Force -Path release-out | Out-Null
+          go build -mod=mod -tags production -trimpath -ldflags="-w -s -H=windowsgui" -o release-out/VidGlyph.exe .
+          Compress-Archive -Path release-out/VidGlyph.exe -DestinationPath VidGlyph_${{ matrix.label }}.zip
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
         with:
-          tagName: ${{ github.event.inputs.tag || github.ref_name }}
-          releaseName: 'VidGlyph ${{ github.event.inputs.tag || github.ref_name }}'
-          releaseBody: |
-            ## VidGlyph ${{ github.event.inputs.tag || github.ref_name }}
+          name: release-${{ matrix.label }}
+          path: VidGlyph_${{ matrix.label }}.${{ matrix.ext }}
 
-            专业视频硬字幕提取与光学解析工坊，支持离线与云端双模式字幕提取。基于 Tauri 2.x + Vue 3 + Rust 构建。
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
-            ### Downloads
+      - name: Download all release archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-assets
 
-            | Platform | Architecture | File |
-            |---------|-------------|------|
-            | macOS | Apple Silicon (M1/M2/M3) | `VidGlyph_macos-apple-silicon.tar.gz` |
-            | Linux | x86_64 | `VidGlyph_ubuntu-x64.tar.gz` |
-            | Windows | x64 | `VidGlyph_windows-x64.zip` |
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG_NAME" release-assets/* \
+            --title "VidGlyph $TAG_NAME" \
+            --notes "## VidGlyph $TAG_NAME
 
-            ### Features
-            - ⚡ 双模式 OCR 引擎：支持本地离线（ONNX PP-OCRv4）与云端 API
-            - 🎯 8 点手柄交互选区：画布拖拽与 0~1 归一化选区
-            - 🪄 自动选区识别：自动探测视频底部字幕轮廓
-            - 🤖 AI 智能字幕润色：一键美化字幕文本并修正同音错别字
-            - 📦 多格式导出：支持一键导出为 SRT, VTT, ASS, SSA, TXT, SBV, LRC, JSON, CSV 格式
-            - 🔒 凭据加密：本地加密保存 API Key，支持随时安全抹除
+          基于 **Wails v3 + Go + Vue 3 + TypeScript** 构建的本地优先视频硬字幕光学解析与多轨精编工坊。
 
-            ### Installation
-            1. Download the archive for your platform
-            2. Extract and run `VidGlyph` (Linux/macOS) or `VidGlyph.exe` (Windows)
-            3. **macOS**: run `xattr -cr ./VidGlyph` if blocked by Gatekeeper
-          args: ${{ matrix.args }}
+          ### 下载产物
+          | 平台 | 架构 | 文件 |
+          | :--- | :--- | :--- |
+          | macOS | Apple Silicon (arm64) | \`VidGlyph_macos-arm64.tar.gz\` |
+          | Linux | x86_64 | \`VidGlyph_linux-x64.tar.gz\` |
+          | Windows | x64 | \`VidGlyph_windows-x64.zip\` |
+
+          ### 核心更新
+          - Go 原生 Wails v3 架构与零临时文件 FFmpeg 内存管道 OCR 提取
+          - 内置 \`/local-media\` HTTP Range 本地媒体流式播放中间件
+          - 全新 **Obsidian Optical Studio** 工作台、批量生产线与本地工程库界面
+          - 全新 macOS HIG 光学棱镜 App Icon 与完整 VitePress 文档站"

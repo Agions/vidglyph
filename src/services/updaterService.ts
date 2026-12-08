@@ -30,7 +30,7 @@ export interface UpdateInfo {
 }
 
 export class UpdaterService {
-  public static readonly CURRENT_VERSION = '0.0.1';
+  public static readonly CURRENT_VERSION = '0.0.2';
 
   /** 检查是否有可用的新版本发布 */
   public static async check(): Promise<UpdateInfo> {

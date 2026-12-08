@@ -6,7 +6,7 @@ info:
   productIdentifier: "com.agions.vidglyph.desktop"
   description: "VidGlyph · 字映 - 专业视频硬编码字幕光学提取与精编工坊"
   copyright: "(c) 2026, Agions"
-  version: "0.1.0"
+  version: "0.0.2"
 
 dev_mode:
   root_path: .
