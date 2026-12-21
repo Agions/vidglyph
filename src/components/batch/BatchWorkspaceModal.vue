@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { NativeBridge } from '@/services'
 import { useBatchStore } from '@/stores'
 import { useNotification } from '@/composables/useNotification'
 
-defineProps<{
+const props = defineProps<{
   isOpen: boolean
+  asPage?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -54,22 +55,32 @@ function cancelBatchProcessing() {
 }
 
 function onBackdropClick(e: MouseEvent) {
-  if (e.target === e.currentTarget && !isRunningBatch.value) {
+  if (!props.asPage && e.target === e.currentTarget && !isRunningBatch.value) {
     emit('close')
   }
 }
+
+watch(
+  () => props.isOpen,
+  (val) => {
+    if (val) {
+      void batchStore.loadPersistedQueue()
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
   <div
     v-if="isOpen"
-    class="vg-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
+    :class="asPage ? 'vg-batch-page' : 'vg-modal-backdrop'"
+    :role="asPage ? undefined : 'dialog'"
+    :aria-modal="asPage ? undefined : 'true'"
     aria-labelledby="batch-modal-title"
     @click="onBackdropClick"
   >
-    <div class="vg-batch-shell" @click.stop>
+    <div class="vg-batch-shell" :class="{ 'is-page': asPage }" @click.stop>
       <!-- Header -->
       <header class="vg-modal-head">
         <div class="vg-head-title-group">
@@ -85,6 +96,7 @@ function onBackdropClick(e: MouseEvent) {
         </div>
 
         <button
+          v-if="!asPage"
           type="button"
           :disabled="isRunningBatch"
           class="vg-close-btn"
@@ -282,6 +294,16 @@ function onBackdropClick(e: MouseEvent) {
   backdrop-filter: blur(10px);
 }
 
+.vg-batch-page {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .vg-batch-shell {
   width: 100%;
   max-width: 840px;
@@ -294,6 +316,32 @@ function onBackdropClick(e: MouseEvent) {
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   color: $text-primary;
+
+  &.is-page {
+    flex: 1;
+    max-width: none;
+    max-height: none;
+    height: 100%;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    background: transparent;
+
+    .vg-modal-head {
+      padding: 16px 28px;
+    }
+
+    .vg-kpi-grid,
+    .vg-toolbar,
+    .vg-queue-body {
+      max-width: 1200px;
+      width: 100%;
+      margin-left: auto;
+      margin-right: auto;
+      padding-left: 28px;
+      padding-right: 28px;
+    }
+  }
 }
 
 .vg-modal-head {

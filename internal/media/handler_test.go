@@ -49,4 +49,7 @@ func TestLocalMediaMiddlewareRangeServing(t *testing.T) {
 	if recRange.Body.String() != "4567" {
 		t.Fatalf("expected range body '4567', got %q", recRange.Body.String())
 	}
+	if cors := recRange.Header().Get("Access-Control-Allow-Origin"); cors != "" {
+		t.Fatalf("expected no wildcard CORS header, got %q", cors)
+	}
 }

@@ -116,6 +116,19 @@ func TestStorageServiceCRUDAndBundle(t *testing.T) {
 	if imported.Project.ID != "proj-1" || len(imported.Subtitles) != 1 {
 		t.Fatalf("unexpected imported bundle: %+v", imported)
 	}
+
+	// Reject path traversal IDs
+	badProj := proj
+	badProj.ID = "../../evil"
+	if err := store.SaveProject(badProj, subs); err == nil {
+		t.Fatal("expected error for path traversal project ID in SaveProject")
+	}
+	if _, err := store.LoadProject("../evil"); err == nil {
+		t.Fatal("expected error for path traversal project ID in LoadProject")
+	}
+	if err := store.DeleteProject("../evil"); err == nil {
+		t.Fatal("expected error for path traversal project ID in DeleteProject")
+	}
 }
 
 func TestKeyringFallbackRoundTrip(t *testing.T) {
@@ -129,5 +142,25 @@ func TestKeyringFallbackRoundTrip(t *testing.T) {
 	}
 	if err := kr.DeleteSecureCredential("test-api-key"); err != nil {
 		t.Fatalf("DeleteSecureCredential failed: %v", err)
+	}
+}
+
+func TestDownsamplePCM16Peaks(t *testing.T) {
+	// 4 samples: 0, 16384, -32768, 8192 -> 2 buckets: [0.5, 1.0]
+	pcm := []byte{
+		0x00, 0x00, // 0
+		0x00, 0x40, // 16384
+		0x00, 0x80, // -32768
+		0x00, 0x20, // 8192
+	}
+	peaks := downsamplePCM16Peaks(pcm, 2)
+	if len(peaks) != 2 {
+		t.Fatalf("expected 2 buckets, got %d", len(peaks))
+	}
+	if peaks[0] < 0.49 || peaks[0] > 0.51 {
+		t.Fatalf("expected bucket 0 ~0.5, got %v", peaks[0])
+	}
+	if peaks[1] < 0.99 || peaks[1] > 1.01 {
+		t.Fatalf("expected bucket 1 ~1.0, got %v", peaks[1])
 	}
 }

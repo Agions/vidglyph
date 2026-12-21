@@ -7,6 +7,7 @@ import { formatTimecode } from '@/utils/subtitle-format'
 
 const props = defineProps<{
   isOpen: boolean
+  asPage?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -39,6 +40,7 @@ watch(
       void projectStore.refreshProjectsList()
     }
   },
+  { immediate: true },
 )
 
 async function onSaveCurrent() {
@@ -89,25 +91,25 @@ async function onExportBundle(projectId: string, defaultName: string) {
 }
 
 function onBackdropClick(e: MouseEvent) {
-  if (e.target === e.currentTarget) emit('close')
+  if (!props.asPage && e.target === e.currentTarget) emit('close')
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('close')
+  if (!props.asPage && e.key === 'Escape') emit('close')
 }
 </script>
 
 <template>
   <div
     v-if="isOpen"
-    class="vg-modal-backdrop"
-    role="dialog"
-    aria-modal="true"
+    :class="asPage ? 'vg-project-page' : 'vg-modal-backdrop'"
+    :role="asPage ? undefined : 'dialog'"
+    :aria-modal="asPage ? undefined : 'true'"
     aria-labelledby="project-modal-title"
     @click="onBackdropClick"
     @keydown="onKeydown"
   >
-    <div class="vg-project-shell" @click.stop>
+    <div class="vg-project-shell" :class="{ 'is-page': asPage }" @click.stop>
       <!-- Header -->
       <header class="vg-modal-head">
         <div class="vg-head-title-group">
@@ -123,6 +125,7 @@ function onKeydown(e: KeyboardEvent) {
         </div>
 
         <button
+          v-if="!asPage"
           type="button"
           class="vg-close-btn"
           title="关闭"
@@ -247,7 +250,7 @@ function onKeydown(e: KeyboardEvent) {
           共 {{ projectStore.projectsList.length }} 个工程
           <template v-if="searchQuery"> · 匹配 {{ filteredProjects.length }} 个</template>
         </span>
-        <button type="button" class="vg-btn vg-btn-ghost" @click="emit('close')">
+        <button v-if="!asPage" type="button" class="vg-btn vg-btn-ghost" @click="emit('close')">
           关闭
         </button>
       </footer>
@@ -268,6 +271,16 @@ function onKeydown(e: KeyboardEvent) {
   backdrop-filter: blur(10px);
 }
 
+.vg-project-page {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .vg-project-shell {
   width: 100%;
   max-width: 820px;
@@ -280,6 +293,37 @@ function onKeydown(e: KeyboardEvent) {
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   color: $text-primary;
+
+  &.is-page {
+    flex: 1;
+    max-width: none;
+    max-height: none;
+    height: 100%;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    background: transparent;
+
+    .vg-modal-head,
+    .vg-modal-foot {
+      padding-left: 28px;
+      padding-right: 28px;
+    }
+
+    .vg-action-deck,
+    .vg-project-body {
+      max-width: 1200px;
+      width: 100%;
+      margin-left: auto;
+      margin-right: auto;
+      padding-left: 28px;
+      padding-right: 28px;
+    }
+
+    .vg-project-grid {
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    }
+  }
 }
 
 .vg-modal-head {

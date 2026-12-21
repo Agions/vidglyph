@@ -3,7 +3,7 @@
  * @description Wails v3 Go 后端 IPC 桥接层，封装生成的 TypeScript 绑定与事件订阅。
  */
 
-import { Events } from '@wailsio/runtime'
+import { Call, Events } from '@wailsio/runtime'
 import {
   FileService,
   KeyringService,
@@ -56,6 +56,11 @@ export class WailsBridge {
 
   public static async autoDetectROI(filePath: string, timestamp: number, width: number, height: number) {
     return await VideoService.AutoDetectROI(filePath, timestamp, width, height)
+  }
+
+  public static async extractAudioWaveform(filePath: string, buckets = 140): Promise<number[]> {
+    const res = await Call.ByName('vidglyph/internal/service.VideoService.ExtractAudioWaveform', filePath, buckets)
+    return Array.isArray(res) ? (res as number[]) : []
   }
 
   public static async checkNativeOcrReady() {

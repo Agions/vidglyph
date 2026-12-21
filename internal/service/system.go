@@ -6,77 +6,143 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 )
 
 // SystemService exposes system dependency, GPU, and OCR model diagnostics.
-type SystemService struct{}
+type SystemService struct {
+	depsOnce sync.Once
+	deps     SystemDependencies
+	gpuOnce  sync.Once
+	gpu      GpuCapability
+}
 
 // NewSystemService creates a SystemService instance.
 func NewSystemService() *SystemService {
 	return &SystemService{}
 }
 
-// CheckSystemDependencies checks ffmpeg, ffprobe, and tesseract availability.
-func (s *SystemService) CheckSystemDependencies() SystemDependencies {
-	_, ffmpegErr := exec.LookPath("ffmpeg")
-	_, ffprobeErr := exec.LookPath("ffprobe")
-	_, tessErr := exec.LookPath("tesseract")
+// resolveBinary locates an external CLI binary across ~/.vidglyph/bin, PATH, and standard OS install dirs.
+func resolveBinary(name string) (string, bool) {
+	binName := name
+	if runtime.GOOS == "windows" && !strings.HasSuffix(strings.ToLower(binName), ".exe") {
+		binName += ".exe"
+	}
 
-	ver := ""
-	if ffmpegErr == nil {
-		if out, err := exec.Command("ffmpeg", "-version").Output(); err == nil {
-			lines := strings.Split(string(out), "\n")
-			if len(lines) > 0 {
-				ver = strings.TrimSpace(lines[0])
-			}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		managed := filepath.Join(home, ".vidglyph", "bin", binName)
+		if info, statErr := os.Stat(managed); statErr == nil && !info.IsDir() {
+			return managed, true
 		}
 	}
 
-	return SystemDependencies{
-		FFmpeg:    ffmpegErr == nil,
-		FFprobe:   ffprobeErr == nil,
-		Tesseract: tessErr == nil,
-		FFmpegVer: ver,
+	if found, err := exec.LookPath(binName); err == nil {
+		return found, true
 	}
+
+	var candidates []string
+	switch runtime.GOOS {
+	case "darwin":
+		candidates = []string{
+			filepath.Join("/opt/homebrew/bin", binName),
+			filepath.Join("/usr/local/bin", binName),
+			filepath.Join("/usr/bin", binName),
+		}
+	case "linux":
+		candidates = []string{
+			filepath.Join("/usr/local/bin", binName),
+			filepath.Join("/usr/bin", binName),
+			filepath.Join("/snap/bin", binName),
+		}
+	case "windows":
+		candidates = []string{
+			filepath.Join(`C:\ffmpeg\bin`, binName),
+			filepath.Join(`C:\Program Files\Tesseract-OCR`, binName),
+			filepath.Join(`C:\Program Files\ffmpeg\bin`, binName),
+		}
+	}
+
+	for _, c := range candidates {
+		if info, err := os.Stat(c); err == nil && !info.IsDir() {
+			return c, true
+		}
+	}
+	return name, false
 }
 
-// CheckGpuCapability probes FFmpeg hardware acceleration backends.
+// CheckSystemDependencies checks ffmpeg, ffprobe, and tesseract availability (cached).
+func (s *SystemService) CheckSystemDependencies() SystemDependencies {
+	s.depsOnce.Do(func() {
+		ffmpegPath, hasFFmpeg := resolveBinary("ffmpeg")
+		_, hasFFprobe := resolveBinary("ffprobe")
+		_, hasTess := resolveBinary("tesseract")
+
+		ver := ""
+		if hasFFmpeg {
+			if out, err := exec.Command(ffmpegPath, "-version").Output(); err == nil {
+				lines := strings.Split(string(out), "\n")
+				if len(lines) > 0 {
+					ver = strings.TrimSpace(lines[0])
+				}
+			}
+		}
+
+		s.deps = SystemDependencies{
+			FFmpeg:    hasFFmpeg,
+			FFprobe:   hasFFprobe,
+			Tesseract: hasTess,
+			FFmpegVer: ver,
+		}
+	})
+	return s.deps
+}
+
+// CheckGpuCapability probes FFmpeg hardware acceleration backends (cached).
 func (s *SystemService) CheckGpuCapability() GpuCapability {
-	out, err := exec.Command("ffmpeg", "-hide_banner", "-hwaccels").Output()
-	if err != nil {
-		return GpuCapability{Available: false, Backends: []string{}, Preferred: "cpu"}
-	}
+	s.gpuOnce.Do(func() {
+		ffmpegPath, ok := resolveBinary("ffmpeg")
+		if !ok {
+			s.gpu = GpuCapability{Available: false, Backends: []string{}, Preferred: "cpu"}
+			return
+		}
+		out, err := exec.Command(ffmpegPath, "-hide_banner", "-hwaccels").Output()
+		if err != nil {
+			s.gpu = GpuCapability{Available: false, Backends: []string{}, Preferred: "cpu"}
+			return
+		}
 
-	var backends []string
-	for _, line := range strings.Split(string(out), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "Hardware acceleration") {
-			continue
+		var backends []string
+		for _, line := range strings.Split(string(out), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "Hardware acceleration") {
+				continue
+			}
+			backends = append(backends, trimmed)
 		}
-		backends = append(backends, trimmed)
-	}
 
-	preferred := "cpu"
-	for _, b := range backends {
-		if runtime.GOOS == "darwin" && b == "videotoolbox" {
-			preferred = "videotoolbox"
-			break
+		preferred := "cpu"
+		for _, b := range backends {
+			if runtime.GOOS == "darwin" && b == "videotoolbox" {
+				preferred = "videotoolbox"
+				break
+			}
+			if runtime.GOOS == "windows" && (b == "cuda" || b == "d3d11va" || b == "qsv") {
+				preferred = b
+				break
+			}
+			if runtime.GOOS == "linux" && (b == "cuda" || b == "vaapi") {
+				preferred = b
+				break
+			}
 		}
-		if runtime.GOOS == "windows" && (b == "cuda" || b == "d3d11va" || b == "qsv") {
-			preferred = b
-			break
-		}
-		if runtime.GOOS == "linux" && (b == "cuda" || b == "vaapi") {
-			preferred = b
-			break
-		}
-	}
 
-	return GpuCapability{
-		Available: len(backends) > 0,
-		Backends:  backends,
-		Preferred: preferred,
-	}
+		s.gpu = GpuCapability{
+			Available: len(backends) > 0,
+			Backends:  backends,
+			Preferred: preferred,
+		}
+	})
+	return s.gpu
 }
 
 // CheckNativeOcrReady inspects local ONNX PP-OCR model directory.
@@ -101,7 +167,8 @@ func (s *SystemService) CheckNativeOcrReady() NativeOcrStatus {
 
 // GetTesseractLanguages lists installed Tesseract OCR language packs.
 func (s *SystemService) GetTesseractLanguages() ([]string, error) {
-	out, err := exec.Command("tesseract", "--list-langs").Output()
+	tessPath, _ := resolveBinary("tesseract")
+	out, err := exec.Command(tessPath, "--list-langs").Output()
 	if err != nil {
 		return []string{}, err
 	}

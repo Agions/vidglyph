@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { NativeBridge } from '@/services/nativeBridge'
 import { useSubtitleStore } from '@/stores'
 import { formatTimecode } from '@/utils/subtitle-format'
 import { getConfidenceLevel } from '@/utils/confidence'
@@ -23,12 +24,33 @@ const rulerTicks = computed(() => {
   }))
 })
 
+const audioPeaks = ref<number[]>([])
+
+watch(
+  () => subtitleStore.videoPath,
+  async (path) => {
+    if (!path || !NativeBridge.isDesktopEnv()) {
+      audioPeaks.value = []
+      return
+    }
+    try {
+      audioPeaks.value = await NativeBridge.extractAudioWaveform(path, 140)
+    } catch {
+      audioPeaks.value = []
+    }
+  },
+  { immediate: true },
+)
+
 const waveformBars = computed(() => {
   const count = 140
+  const peaks = audioPeaks.value
   const bars: { height: number; percent: number }[] = []
   for (let i = 0; i < count; i++) {
-    const seed = Math.sin(i * 0.28) * 0.4 + Math.cos(i * 0.52) * 0.3 + 0.5
-    const height = Math.max(16, Math.min(94, Math.round(seed * 100)))
+    const height =
+      peaks.length > 0
+        ? Math.max(12, Math.min(96, Math.round((peaks[i] ?? 0) * 96)))
+        : 16
     const percent = (i / count) * 100
     bars.push({ height, percent })
   }

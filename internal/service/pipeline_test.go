@@ -3,6 +3,7 @@ package service
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/png"
@@ -64,5 +65,45 @@ func TestComputeLumaDiffAndSimilarity(t *testing.T) {
 	}
 	if sim := textSimilarity("hello", "world"); sim > 0.5 {
 		t.Fatalf("expected low similarity, got %v", sim)
+	}
+}
+
+type mockOCREngine struct {
+	calls int
+}
+
+func (m *mockOCREngine) Name() string { return "mock" }
+func (m *mockOCREngine) Recognize(_ context.Context, _ []byte, _ string) (string, error) {
+	m.calls++
+	return "Mock Subtitle", nil
+}
+
+func TestProcessPNGStreamConcurrentOrdering(t *testing.T) {
+	var stream bytes.Buffer
+	// 3 identical frames: frame 0 processed, frames 1 & 2 skipped by luma diff
+	for i := 0; i < 3; i++ {
+		img := image.NewRGBA(image.Rect(0, 0, 32, 16))
+		for y := 0; y < 16; y++ {
+			for x := 0; x < 32; x++ {
+				img.Set(x, y, color.RGBA{R: 120, G: 120, B: 120, A: 255})
+			}
+		}
+		if err := png.Encode(&stream, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	svc := &PipelineService{ocrEngine: &mockOCREngine{}}
+	stats := svc.processPNGStream(
+		context.Background(),
+		bufio.NewReader(&stream),
+		"test-task",
+		NativePipelineRequest{EnableSceneSkip: true, Language: "en"},
+		0,
+		3.0,
+		1.0,
+	)
+	if stats.totalFrames != 3 || stats.framesProcessed != 1 || stats.framesSkipped != 2 || stats.subtitlesCount != 1 {
+		t.Fatalf("unexpected pipeline stats: %+v", stats)
 	}
 }

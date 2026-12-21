@@ -5,11 +5,19 @@
  */
 
 import type { IOCREngineProvider, OCRConfig, OCRItem, NormalizedROI } from './IOCREngine';
+import { detectProviderKind } from '@/core/AICorrector';
 import { logger } from '@/utils/logger';
 
 interface GeminiResponse {
   candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
 }
+
+interface OpenAIVisionResponse {
+  choices?: Array<{ message?: { content?: string } }>;
+}
+
+const OCR_VISION_PROMPT =
+  'Please extract the exact subtitle or caption text visible in this video frame image. Return only the raw extracted text without markdown styling or introductory explanations.';
 
 export class CloudOCREngine implements IOCREngineProvider {
   readonly engineName = 'Cloud Vision API Engine';
@@ -42,36 +50,64 @@ export class CloudOCREngine implements IOCREngineProvider {
     const base64Image = await this.toBase64(frameData, roi);
 
     try {
-      const response = await fetch(`${this.endpoint}?key=${encodeURIComponent(this.apiKey)}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                {
-                  text: 'Please extract the exact subtitle or caption text visible in this video frame image. Return only the raw extracted text without markdown styling or introductory explanations.',
-                },
-                {
-                  inline_data: {
-                    mime_type: 'image/jpeg',
-                    data: base64Image,
+      const provider = detectProviderKind(this.endpoint);
+      const isGemini = provider === 'gemini';
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (isGemini) {
+        headers['x-goog-api-key'] = this.apiKey;
+      } else {
+        headers['Authorization'] = `Bearer ${this.apiKey}`;
+      }
+
+      const body = isGemini
+        ? {
+            contents: [
+              {
+                parts: [
+                  { text: OCR_VISION_PROMPT },
+                  {
+                    inline_data: {
+                      mime_type: 'image/jpeg',
+                      data: base64Image,
+                    },
                   },
-                },
-              ],
-            },
-          ],
-        }),
+                ],
+              },
+            ],
+          }
+        : {
+            model: 'gpt-4o-mini',
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: OCR_VISION_PROMPT },
+                  {
+                    type: 'image_url',
+                    image_url: { url: `data:image/jpeg;base64,${base64Image}` },
+                  },
+                ],
+              },
+            ],
+          };
+
+      const response = await fetch(this.endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
       });
 
       if (!response.ok) {
         throw new Error(`云端 OCR 请求失败: HTTP ${response.status}`);
       }
 
-      const resData = await response.json() as GeminiResponse;
-      const rawText = resData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const resData = (await response.json()) as GeminiResponse & OpenAIVisionResponse;
+      const rawText = isGemini
+        ? resData.candidates?.[0]?.content?.parts?.[0]?.text || ''
+        : resData.choices?.[0]?.message?.content || '';
       const cleanText = rawText.trim().replace(/\n+/g, ' ');
 
       if (!cleanText) {

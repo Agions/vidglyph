@@ -100,6 +100,13 @@ export interface NativeOcrStatus {
   modelDir: string
 }
 
+export interface SystemDependencies {
+  ffmpeg: boolean
+  ffprobe: boolean
+  tesseract: boolean
+  ffmpegVer?: string
+}
+
 export interface ProjectRecord {
   id: string
   name: string
@@ -167,6 +174,12 @@ export class NativeBridge {
     return await WailsBridge.getVideoMetadata(filePath)
   }
 
+  /** 提取音频峰值波形（0..1 归一化数组） */
+  public static async extractAudioWaveform(filePath: string, buckets = 140): Promise<number[]> {
+    if (!this.isDesktopEnv() || !filePath) return []
+    return await WailsBridge.extractAudioWaveform(filePath, buckets)
+  }
+
   /** 场景切换检测 */
   public static async detectScenes(
     filePath: string,
@@ -226,6 +239,12 @@ export class NativeBridge {
     return await WailsBridge.checkNativeOcrReady()
   }
 
+  /** 检查系统原生依赖（FFmpeg / FFprobe / Tesseract） */
+  public static async checkSystemDependencies(): Promise<SystemDependencies | null> {
+    if (!this.isDesktopEnv()) return null
+    return await WailsBridge.checkSystemDependencies()
+  }
+
   /** 取消正在运行的原生提取任务 */
   public static async cancelNativePipeline(taskId: string): Promise<void> {
     if (!this.isDesktopEnv()) return
@@ -254,9 +273,12 @@ export class NativeBridge {
     if (!this.isDesktopEnv()) {
       throw new Error('原生提取管道仅在桌面客户端容器中可用')
     }
+    const taskId =
+      request.taskId?.trim() ||
+      `task-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     return await WailsBridge.startNativePipeline(
       {
-        taskId: request.taskId ?? '',
+        taskId,
         videoPath: request.videoPath,
         roi: request.roi,
         startTime: request.startTime ?? 0,

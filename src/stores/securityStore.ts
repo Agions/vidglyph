@@ -71,23 +71,26 @@ export const useSecurityStore = defineStore('security', () => {
     }
   }
 
-  /** 持久化凭据：桌面端写入系统密钥环，并同步兜底存储配置 */
+  /** 持久化凭据：桌面端仅写入系统密钥环，Web 端降级存储混淆配置 */
   function saveApiKey(newKey: string, endpoint?: string) {
     apiKey.value = newKey.trim();
     if (endpoint) {
       cloudEndpoint.value = endpoint.trim();
     }
 
-    if (NativeBridge.isDesktopEnv()) {
+    const isDesktop = NativeBridge.isDesktopEnv();
+    if (isDesktop) {
       NativeBridge.saveSecureCredential(KEYRING_SERVICE, KEYRING_ACCOUNT, apiKey.value).catch(() => {});
     }
 
-    const payload = {
-      encApiKey: obfuscate(apiKey.value),
+    const payload: Record<string, unknown> = {
       cloudEndpoint: cloudEndpoint.value,
       localModelPath: localModelPath.value,
       updatedAt: Date.now(),
     };
+    if (!isDesktop) {
+      payload.encApiKey = obfuscate(apiKey.value);
+    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   }
 

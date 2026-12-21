@@ -92,9 +92,35 @@ describe('OCR image input conversion', () => {
     expect(bitmap.close).toHaveBeenCalledOnce();
 
     const request = fetchMock.mock.calls[0];
+    expect(String(request?.[0])).not.toContain('key=');
+    expect((request?.[1]?.headers as Record<string, string>)['x-goog-api-key']).toBe('test-key');
     const body = JSON.parse(String(request?.[1]?.body)) as {
       contents: Array<{ parts: Array<{ inline_data?: { data: string } }> }>;
     };
     expect(body.contents[0]?.parts[1]?.inline_data?.data).toBe('YmxvYi1pbWFnZQ==');
+  });
+
+  it('supports OpenAI-compatible Vision endpoints with Bearer token', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(JSON.stringify({
+      choices: [{ message: { content: 'OpenAI subtitle' } }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const engine = new CloudOCREngine();
+    await engine.initialize({
+      mode: 'cloud',
+      language: 'eng',
+      apiKey: 'sk-test-123',
+      cloudEndpoint: 'https://api.openai.com/v1/chat/completions',
+    });
+
+    const result = await engine.recognizeFrame(new Blob(['frame']));
+
+    expect(result[0]?.text).toBe('OpenAI subtitle');
+    const request = fetchMock.mock.calls[0];
+    expect((request?.[1]?.headers as Record<string, string>)['Authorization']).toBe('Bearer sk-test-123');
+    const body = JSON.parse(String(request?.[1]?.body)) as {
+      messages: Array<{ content: Array<{ type: string; image_url?: { url: string } }> }>;
+    };
+    expect(body.messages[0]?.content[1]?.image_url?.url).toBe('data:image/jpeg;base64,YmxvYi1pbWFnZQ==');
   });
 });

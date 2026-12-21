@@ -25,19 +25,68 @@ export const useBatchStore = defineStore('batch', () => {
   const sampleInterval = ref(1.0)
   let currentRunningTaskId: string | null = null
 
+  function persistItem(item: BatchItem) {
+    if (!NativeBridge.isDesktopEnv()) return
+    void NativeBridge.dbSaveBatchTask({
+      id: item.id,
+      videoPath: item.path,
+      status: item.status,
+      progress: item.progress,
+      configJson: JSON.stringify({
+        language: selectedLanguage.value,
+        sampleInterval: sampleInterval.value,
+        subtitlesCount: item.subtitlesCount,
+      }),
+      errorMsg: item.error ?? null,
+      createdAt: Date.now(),
+      finishedAt: item.status === 'completed' || item.status === 'failed' ? Date.now() : null,
+    }).catch(() => {})
+  }
+
+  async function loadPersistedQueue() {
+    if (!NativeBridge.isDesktopEnv() || queue.value.length > 0) return
+    try {
+      const records = await NativeBridge.dbListBatchTasks()
+      queue.value = records.map((rec) => {
+        let subtitlesCount = 0
+        try {
+          const cfg = JSON.parse(rec.configJson || '{}') as { subtitlesCount?: number }
+          subtitlesCount = cfg.subtitlesCount ?? 0
+        } catch {
+          // ignore
+        }
+        const status: BatchItem['status'] =
+          rec.status === 'completed' || rec.status === 'failed' ? rec.status : 'pending'
+        return {
+          id: rec.id,
+          path: rec.videoPath,
+          name: rec.videoPath.split(/[/\\]/).pop() || rec.videoPath,
+          status,
+          progress: status === 'completed' ? 100 : 0,
+          subtitlesCount,
+          error: rec.errorMsg ?? undefined,
+        }
+      })
+    } catch {
+      // ignore
+    }
+  }
+
   function addItem(path: string): boolean {
     if (queue.value.some((item) => item.path === path)) {
       return false
     }
-    const name = path.split('/').pop() || path
-    queue.value.push({
+    const name = path.split(/[/\\]/).pop() || path
+    const item: BatchItem = {
       id: `batch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       path,
       name,
       status: 'pending',
       progress: 0,
       subtitlesCount: 0,
-    })
+    }
+    queue.value.push(item)
+    persistItem(item)
     return true
   }
 
@@ -131,6 +180,8 @@ export const useBatchStore = defineStore('batch', () => {
       } catch (err: unknown) {
         item.status = 'failed'
         item.error = err instanceof Error ? err.message : String(err)
+      } finally {
+        persistItem(item)
       }
     }
 
@@ -160,5 +211,6 @@ export const useBatchStore = defineStore('batch', () => {
     clearQueue,
     startBatch,
     cancelBatch,
+    loadPersistedQueue,
   }
 })

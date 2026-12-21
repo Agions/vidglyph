@@ -5,6 +5,7 @@ VidGlyph 桌面全套应用图标自动化生成脚本
 """
 
 import os
+import shutil
 import subprocess
 from PIL import Image
 
@@ -12,31 +13,37 @@ def generate_icons():
     root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     svg_path = os.path.join(root_dir, 'public', 'logo.svg')
     tmp_png = '/tmp/vidglyph_1024.png'
-    icons_dir = os.path.join(root_dir, 'src-tauri', 'icons')
-    os.makedirs(icons_dir, exist_ok=True)
+    build_dir = os.path.join(root_dir, 'build')
+    darwin_dir = os.path.join(build_dir, 'darwin')
+    windows_dir = os.path.join(build_dir, 'windows')
+    os.makedirs(darwin_dir, exist_ok=True)
+    os.makedirs(windows_dir, exist_ok=True)
 
     print('[VidGlyph] 正在从 SVG 栅格化 1024x1024 高保真 PNG...')
     subprocess.run(['rsvg-convert', '-w', '1024', '-h', '1024', svg_path, '-o', tmp_png], check=True)
 
-    img_master = Image.open(tmp_png)
+    img_master = Image.open(tmp_png).convert('RGBA')
 
-    # 1. 基础尺寸
-    print('[VidGlyph] 生成标准 PNG 图标尺寸...')
-    img_master.resize((32, 32), Image.Resampling.LANCZOS).save(os.path.join(icons_dir, '32x32.png'))
-    img_master.resize((128, 128), Image.Resampling.LANCZOS).save(os.path.join(icons_dir, '128x128.png'))
-    img_master.resize((256, 256), Image.Resampling.LANCZOS).save(os.path.join(icons_dir, '128x128@2x.png'))
-    img_master.resize((512, 512), Image.Resampling.LANCZOS).save(os.path.join(icons_dir, '512x512.png'))
+    # 1. Wails v3 主图标与 Web 图标
+    print('[VidGlyph] 生成 Wails v3 appicon.png 与 Web PNG 图标...')
+    img_master.save(os.path.join(build_dir, 'appicon.png'))
     img_master.resize((512, 512), Image.Resampling.LANCZOS).save(os.path.join(root_dir, 'public', 'icon.png'))
+    docs_public = os.path.join(root_dir, 'docs', 'public')
+    if os.path.isdir(docs_public):
+        img_master.resize((512, 512), Image.Resampling.LANCZOS).save(os.path.join(docs_public, 'logo.png'))
 
     # 2. Windows 多尺寸 ICO
-    print('[VidGlyph] 生成 Windows 多尺寸 icon.ico...')
+    print('[VidGlyph] 生成 Windows 多尺寸 build/windows/icon.ico...')
     ico_sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
-    img_master.save(os.path.join(icons_dir, 'icon.ico'), sizes=ico_sizes)
+    img_master.save(os.path.join(windows_dir, 'icon.ico'), sizes=ico_sizes)
     img_master.resize((32, 32), Image.Resampling.LANCZOS).save(os.path.join(root_dir, 'public', 'favicon.ico'), sizes=[(16, 16), (32, 32)])
+    if os.path.isdir(docs_public):
+        img_master.resize((32, 32), Image.Resampling.LANCZOS).save(os.path.join(docs_public, 'favicon.ico'), sizes=[(16, 16), (32, 32)])
 
     # 3. macOS iconutil 生成标准 .icns
-    print('[VidGlyph] 生成 macOS 原生 icon.icns...')
+    print('[VidGlyph] 生成 macOS 原生 build/darwin/icons.icns...')
     iconset_dir = '/tmp/VidGlyph.iconset'
+    shutil.rmtree(iconset_dir, ignore_errors=True)
     os.makedirs(iconset_dir, exist_ok=True)
     icns_specs = [
         ('icon_16x16.png', 16),
@@ -53,8 +60,8 @@ def generate_icons():
     for name, sz in icns_specs:
         img_master.resize((sz, sz), Image.Resampling.LANCZOS).save(os.path.join(iconset_dir, name))
 
-    subprocess.run(['iconutil', '-c', 'icns', iconset_dir, '-o', os.path.join(icons_dir, 'icon.icns')], check=True)
-    print('[VidGlyph] 全套图标生成成功！')
+    subprocess.run(['iconutil', '-c', 'icns', iconset_dir, '-o', os.path.join(darwin_dir, 'icons.icns')], check=True)
+    print('[VidGlyph] 全套 Wails v3 桌面图标生成成功！')
 
 if __name__ == '__main__':
     generate_icons()

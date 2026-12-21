@@ -97,9 +97,9 @@ export class PipelineEngine implements ExtractionUseCase {
     // 桌面端原生流水线优化路径：当处于 Wails 桌面端、存在本地文件路径且为本地模式时
     const nativePath = this.state.getVideoPath?.()
     if (NativeBridge.isDesktopEnv() && nativePath && config.mode === 'local') {
-      const nativeStatus = await NativeBridge.checkNativeOcrReady().catch(() => null)
-      if (nativeStatus?.ready) {
-        logger.info('Pipeline', `启用 Rust 原生流式硬件加速提取: ${nativePath}`)
+      const deps = await NativeBridge.checkSystemDependencies().catch(() => null)
+      if (deps?.ffmpeg && deps?.ffprobe && deps?.tesseract) {
+        logger.info('Pipeline', `启用 Go 原生流式硬件加速提取: ${nativePath}`)
         return await this.startNativeExtraction(
           nativePath,
           roi,
@@ -109,7 +109,7 @@ export class PipelineEngine implements ExtractionUseCase {
           stepSeconds,
         )
       } else {
-        logger.warn('Pipeline', '原生 ONNX 模型未就绪，平滑降级至本地 Canvas OCR 引擎')
+        logger.warn('Pipeline', '系统原生 FFmpeg/Tesseract 未就绪，平滑降级至本地 Canvas OCR 引擎')
       }
     }
 
@@ -264,7 +264,7 @@ export class PipelineEngine implements ExtractionUseCase {
   }
 
   /**
-   * 启动 Rust 原生硬件加速流式提取管道。
+   * 启动 Go 原生硬件加速流式提取管道。
    */
   private async startNativeExtraction(
     videoPath: string,

@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -38,8 +39,9 @@ type ffprobeOutput struct {
 
 // GetVideoMetadata inspects video dimensions, duration, FPS, and codec via ffprobe.
 func (v *VideoService) GetVideoMetadata(filePath string) (*NativeVideoMetadata, error) {
+	ffprobePath, _ := resolveBinary("ffprobe")
 	cmd := exec.Command(
-		"ffprobe",
+		ffprobePath,
 		"-v", "quiet",
 		"-print_format", "json",
 		"-show_format",
@@ -93,8 +95,9 @@ func (v *VideoService) ExtractFrameAtTime(filePath string, timestamp float64) (s
 
 func (v *VideoService) extractFramePNGBytes(filePath string, timestamp float64) ([]byte, error) {
 	ts := fmt.Sprintf("%.3f", timestamp)
+	ffmpegPath, _ := resolveBinary("ffmpeg")
 	cmd := exec.Command(
-		"ffmpeg",
+		ffmpegPath,
 		"-hide_banner",
 		"-loglevel", "error",
 		"-ss", ts,
@@ -127,8 +130,9 @@ func (v *VideoService) DetectScenes(filePath string, config SceneDetectionConfig
 	ffThresh := math.Min(0.9, math.Max(0.05, thresh/90.0))
 	filter := fmt.Sprintf("select='gt(scene,%.3f)',showinfo", ffThresh)
 
+	ffmpegPath, _ := resolveBinary("ffmpeg")
 	cmd := exec.Command(
-		"ffmpeg",
+		ffmpegPath,
 		"-hide_banner",
 		"-i", filePath,
 		"-vf", filter,
@@ -255,4 +259,85 @@ func parseFraction(s string) float64 {
 	}
 	f, _ := strconv.ParseFloat(s, 64)
 	return f
+}
+
+// ExtractAudioWaveform decodes mono PCM via FFmpeg stdout pipe and returns normalized peak amplitudes (0..1).
+func (v *VideoService) ExtractAudioWaveform(filePath string, buckets int) ([]float64, error) {
+	if buckets <= 0 {
+		buckets = 140
+	}
+	if buckets > 2000 {
+		buckets = 2000
+	}
+
+	ffmpegPath, _ := resolveBinary("ffmpeg")
+	cmd := exec.Command(
+		ffmpegPath,
+		"-hide_banner",
+		"-loglevel", "error",
+		"-i", filePath,
+		"-vn",
+		"-ac", "1",
+		"-ar", "4000",
+		"-f", "s16le",
+		"pipe:1",
+	)
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("ffmpeg audio waveform extraction failed: %w", err)
+	}
+	return downsamplePCM16Peaks(stdout.Bytes(), buckets), nil
+}
+
+func downsamplePCM16Peaks(pcm []byte, buckets int) []float64 {
+	if buckets <= 0 {
+		return nil
+	}
+	totalSamples := len(pcm) / 2
+	out := make([]float64, buckets)
+	if totalSamples == 0 {
+		return out
+	}
+
+	maxPeak := 0.0
+	for b := 0; b < buckets; b++ {
+		start := (b * totalSamples) / buckets
+		end := ((b + 1) * totalSamples) / buckets
+		if end <= start {
+			end = start + 1
+		}
+		if end > totalSamples {
+			end = totalSamples
+		}
+		var peak uint16
+		for i := start; i < end; i++ {
+			sample := int16(binary.LittleEndian.Uint16(pcm[i*2 : i*2+2]))
+			var abs uint16
+			if sample < 0 {
+				if sample == -32768 {
+					abs = 32768
+				} else {
+					abs = uint16(-sample)
+				}
+			} else {
+				abs = uint16(sample)
+			}
+			if abs > peak {
+				peak = abs
+			}
+		}
+		val := float64(peak) / 32768.0
+		out[b] = val
+		if val > maxPeak {
+			maxPeak = val
+		}
+	}
+
+	if maxPeak > 0.01 {
+		for i := range out {
+			out[i] = math.Min(1.0, out[i]/maxPeak)
+		}
+	}
+	return out
 }

@@ -19,11 +19,9 @@ const subtitleStore = useSubtitleStore()
 const videoPlayerRef = ref<InstanceType<typeof VideoPlayer> | null>(null)
 const topToolbarRef = ref<InstanceType<typeof TopToolbar> | null>(null)
 const notifications = useNotification()
-const isProjectsOpen = ref(false)
-const isBatchOpen = ref(false)
+const activePage = ref<NavSection>('workspace')
 
 const {
-  isSettingsOpen,
   isUpdateOpen,
   currentUpdateInfo,
   startExtraction,
@@ -32,25 +30,10 @@ const {
 } = useWorkspaceController()
 const { isDetecting, detect } = useAutoRoi()
 
-const activeNavSection = computed<NavSection>(() => {
-  if (isSettingsOpen.value) return 'settings'
-  if (isBatchOpen.value) return 'batch'
-  if (isProjectsOpen.value) return 'projects'
-  return 'workspace'
-})
+const activeNavSection = computed<NavSection>(() => activePage.value)
 
 function handleNavSelect(section: NavSection) {
-  if (section === 'workspace') {
-    isProjectsOpen.value = false
-    isBatchOpen.value = false
-    isSettingsOpen.value = false
-  } else if (section === 'batch') {
-    isBatchOpen.value = true
-  } else if (section === 'projects') {
-    isProjectsOpen.value = true
-  } else if (section === 'settings') {
-    isSettingsOpen.value = true
-  }
+  activePage.value = section
 }
 
 function handleStartExtraction() {
@@ -128,25 +111,31 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 
     <!-- 右侧主工作区列 -->
     <div class="vidglyph-studio-body">
-      <TopToolbar
-        ref="topToolbarRef"
-        :is-detecting-roi="isDetecting"
-        @start-extraction="handleStartExtraction"
-        @cancel-extraction="cancelExtraction"
-        @open-settings="isSettingsOpen = true"
-        @open-projects="isProjectsOpen = true"
-        @open-batch="isBatchOpen = true"
-        @auto-roi="handleAutoRoi"
-      />
+      <template v-if="activePage === 'workspace'">
+        <TopToolbar
+          ref="topToolbarRef"
+          :is-detecting-roi="isDetecting"
+          @start-extraction="handleStartExtraction"
+          @cancel-extraction="cancelExtraction"
+          @open-settings="activePage = 'settings'"
+          @open-projects="activePage = 'projects'"
+          @open-batch="activePage = 'batch'"
+          @auto-roi="handleAutoRoi"
+        />
+      </template>
 
-      <main class="workspace-main" aria-label="字幕提取工作台">
+      <main
+        v-show="activePage === 'workspace'"
+        class="workspace-main"
+        aria-label="字幕提取工作台"
+      >
         <!-- 上部三区核心：中央视频预览 + 右侧字幕检查器 -->
         <div class="workspace-upper">
           <section class="workspace-preview" aria-label="视频预览与区域选择">
             <VideoPlayer ref="videoPlayerRef" />
           </section>
           <aside class="workspace-results" aria-label="字幕识别结果">
-            <SubtitleTimelineList @open-settings="isSettingsOpen = true" />
+            <SubtitleTimelineList @open-settings="activePage = 'settings'" />
           </aside>
         </div>
 
@@ -155,21 +144,28 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
           <WaveformTimeline />
         </section>
       </main>
+
+      <BatchWorkspaceModal
+        v-if="activePage === 'batch'"
+        :is-open="true"
+        :as-page="true"
+        @close="activePage = 'workspace'"
+      />
+      <ProjectModal
+        v-if="activePage === 'projects'"
+        :is-open="true"
+        :as-page="true"
+        @close="activePage = 'workspace'"
+      />
+      <SettingsModal
+        v-if="activePage === 'settings'"
+        :is-open="true"
+        :as-page="true"
+        @close="activePage = 'workspace'"
+        @update-found="handleUpdateFound"
+      />
     </div>
 
-    <SettingsModal
-      :is-open="isSettingsOpen"
-      @close="isSettingsOpen = false"
-      @update-found="handleUpdateFound"
-    />
-    <ProjectModal
-      :is-open="isProjectsOpen"
-      @close="isProjectsOpen = false"
-    />
-    <BatchWorkspaceModal
-      :is-open="isBatchOpen"
-      @close="isBatchOpen = false"
-    />
     <UpdateModal
       :is-open="isUpdateOpen"
       :update-info="currentUpdateInfo"

@@ -9,8 +9,10 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"log/slog"
 	"math"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -22,20 +24,22 @@ var pngSignature = []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 
 // PipelineService orchestrates concurrent FFmpeg pipe decoding, frame-diff skipping, and OCR.
 type PipelineService struct {
-	app    *application.App
-	video  *VideoService
-	system *SystemService
-	mu     sync.Mutex
-	tasks  map[string]context.CancelFunc
-	nextID int64
+	app       *application.App
+	video     *VideoService
+	system    *SystemService
+	ocrEngine OCREngine
+	mu        sync.Mutex
+	tasks     map[string]context.CancelFunc
+	nextID    int64
 }
 
 // NewPipelineService creates a PipelineService instance.
 func NewPipelineService() *PipelineService {
 	return &PipelineService{
-		video:  NewVideoService(),
-		system: NewSystemService(),
-		tasks:  make(map[string]context.CancelFunc),
+		video:     NewVideoService(),
+		system:    NewSystemService(),
+		ocrEngine: &TesseractCLIEngine{},
+		tasks:     make(map[string]context.CancelFunc),
 	}
 }
 
@@ -88,6 +92,19 @@ func (p *PipelineService) runPipeline(ctx context.Context, taskID string, req Na
 
 	startWall := time.Now()
 
+	hasTesseract := p.system.CheckSystemDependencies().Tesseract
+	if !hasTesseract {
+		p.emit("vidglyph://pipeline-finished", map[string]any{
+			"taskId":       taskID,
+			"status":       "error",
+			"errorMessage": "未检测到 tesseract CLI，请先安装 Tesseract OCR",
+			"elapsedMs":    time.Since(startWall).Milliseconds(),
+		})
+		return
+	}
+	tessLang := mapTesseractLang(req.Language)
+	_ = tessLang
+
 	meta, err := p.video.GetVideoMetadata(req.VideoPath)
 	if err != nil {
 		p.emit("vidglyph://pipeline-finished", map[string]any{
@@ -139,7 +156,10 @@ func (p *PipelineService) runPipeline(ctx context.Context, taskID string, req Na
 	}
 	args = append(args, "-vf", vf, "-f", "image2pipe", "-vcodec", "png", "pipe:1")
 
-	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	ffmpegPath, _ := resolveBinary("ffmpeg")
+	cmd := exec.CommandContext(ctx, ffmpegPath, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		p.emit("vidglyph://pipeline-finished", map[string]any{
@@ -160,120 +180,238 @@ func (p *PipelineService) runPipeline(ctx context.Context, taskID string, req Na
 		return
 	}
 
-	hasTesseract := p.system.CheckSystemDependencies().Tesseract
-	tessLang := mapTesseractLang(req.Language)
-
+	slog.Info("pipeline_started", "task_id", taskID, "video_path", req.VideoPath, "interval", sampleInterval)
 	reader := bufio.NewReaderSize(stdout, 512*1024)
+	stats := p.processPNGStream(ctx, reader, taskID, req, startTime, totalTime, sampleInterval)
+	waitErr := cmd.Wait()
+
+	status := "completed"
+	errMsg := ""
+	if ctx.Err() != nil {
+		status = "cancelled"
+	} else if waitErr != nil {
+		status = "error"
+		detail := strings.TrimSpace(stderr.String())
+		if detail != "" {
+			errMsg = fmt.Sprintf("FFmpeg 解码异常: %v (%s)", waitErr, detail)
+		} else {
+			errMsg = fmt.Sprintf("FFmpeg 解码异常: %v", waitErr)
+		}
+	}
+
+	payload := map[string]any{
+		"taskId":          taskID,
+		"status":          status,
+		"totalFrames":     stats.totalFrames,
+		"framesProcessed": stats.framesProcessed,
+		"framesSkipped":   stats.framesSkipped,
+		"subtitlesCount":  stats.subtitlesCount,
+		"elapsedMs":       time.Since(startWall).Milliseconds(),
+	}
+	if errMsg != "" {
+		payload["errorMessage"] = errMsg
+		slog.Error("pipeline_finished", "task_id", taskID, "status", status, "error", errMsg, "elapsed_ms", time.Since(startWall).Milliseconds())
+	} else {
+		slog.Info("pipeline_finished", "task_id", taskID, "status", status, "subtitles", stats.subtitlesCount, "elapsed_ms", time.Since(startWall).Milliseconds())
+	}
+	p.emit("vidglyph://pipeline-finished", payload)
+}
+
+type pipelineStats struct {
+	totalFrames     int
+	framesProcessed int
+	framesSkipped   int
+	subtitlesCount  int
+}
+
+type ocrJob struct {
+	seq         int
+	currentTime float64
+	pngBytes    []byte
+	skipped     bool
+}
+
+type ocrFrameResult struct {
+	seq         int
+	currentTime float64
+	skipped     bool
+	text        string
+}
+
+func (p *PipelineService) processPNGStream(
+	ctx context.Context,
+	reader *bufio.Reader,
+	taskID string,
+	req NativePipelineRequest,
+	startTime float64,
+	totalTime float64,
+	sampleInterval float64,
+) pipelineStats {
+	workers := runtime.NumCPU()
+	if workers > 4 {
+		workers = 4
+	}
+	if workers < 1 {
+		workers = 1
+	}
+
+	engine := p.ocrEngine
+	if engine == nil {
+		engine = &TesseractCLIEngine{}
+	}
+
+	jobs := make(chan ocrJob, workers*2)
+	results := make(chan ocrFrameResult, workers*2)
+
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for job := range jobs {
+				if job.skipped || ctx.Err() != nil {
+					results <- ocrFrameResult{
+						seq:         job.seq,
+						currentTime: job.currentTime,
+						skipped:     job.skipped,
+					}
+					continue
+				}
+				text, _ := engine.Recognize(ctx, job.pngBytes, req.Language)
+				results <- ocrFrameResult{
+					seq:         job.seq,
+					currentTime: job.currentTime,
+					skipped:     false,
+					text:        text,
+				}
+			}
+		}()
+	}
+
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
+	// Producer: read PNG frames, compute luma diff, and dispatch to bounded worker pool.
+	go func() {
+		defer close(jobs)
+		var prevLuma []uint8
+		seq := 0
+		for {
+			if ctx.Err() != nil {
+				return
+			}
+			pngBytes, readErr := readNextPNG(reader)
+			if readErr == io.EOF || readErr != nil {
+				return
+			}
+			currentTime := startTime + float64(seq)*sampleInterval
+			skipped := false
+			if req.EnableSceneSkip {
+				img, decErr := png.Decode(bytes.NewReader(pngBytes))
+				if decErr != nil {
+					continue
+				}
+				curLuma := downsampleLuma(img, 32, 16)
+				skipped = len(prevLuma) > 0 && computeLumaDiff(prevLuma, curLuma) < 4.5
+				if !skipped {
+					prevLuma = curLuma
+				}
+			}
+
+			select {
+			case jobs <- ocrJob{seq: seq, currentTime: currentTime, pngBytes: pngBytes, skipped: skipped}:
+				seq++
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
 	var (
-		frameIdx        int
-		framesProcessed int
-		framesSkipped   int
-		subtitlesCount  int
-		prevLuma        []uint8
-		activeText      string
-		activeStart     float64
-		activeEnd       float64
-		lastProgressAt  time.Time
+		stats          pipelineStats
+		activeText     string
+		activeStart    float64
+		activeEnd      float64
+		lastProgressAt time.Time
+		nextSeq        int
 	)
+	pending := make(map[int]ocrFrameResult)
 
 	flushSubtitle := func() {
 		if activeText == "" {
 			return
 		}
-		subtitlesCount++
+		stats.subtitlesCount++
 		p.emit("vidglyph://pipeline-subtitle", map[string]any{
 			"taskId": taskID,
 			"subtitle": map[string]any{
-				"index":      subtitlesCount,
-				"id":         fmt.Sprintf("%s-sub-%d", taskID, subtitlesCount),
+				"index":      stats.subtitlesCount,
+				"id":         fmt.Sprintf("%s-sub-%d", taskID, stats.subtitlesCount),
 				"start_time": activeStart,
 				"end_time":   math.Max(activeEnd, activeStart+sampleInterval),
 				"text":       activeText,
-				"confidence": 0.90,
+				"confidence": 90,
 				"language":   req.Language,
 			},
 		})
 		activeText = ""
 	}
 
-	for {
-		if ctx.Err() != nil {
-			break
-		}
-		pngBytes, readErr := readNextPNG(reader)
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			break
-		}
-
-		currentTime := startTime + float64(frameIdx)*sampleInterval
-		frameIdx++
-
-		img, decErr := png.Decode(bytes.NewReader(pngBytes))
-		if decErr != nil {
-			continue
-		}
-
-		curLuma := downsampleLuma(img, 32, 16)
-		if req.EnableSceneSkip && len(prevLuma) > 0 && computeLumaDiff(prevLuma, curLuma) < 4.5 {
-			framesSkipped++
+	applyResult := func(res ocrFrameResult) {
+		stats.totalFrames++
+		if res.skipped {
+			stats.framesSkipped++
 			if activeText != "" {
-				activeEnd = currentTime + sampleInterval
+				activeEnd = res.currentTime + sampleInterval
 			}
 		} else {
-			framesProcessed++
-			prevLuma = curLuma
-			if hasTesseract {
-				text := runTesseractPipe(ctx, pngBytes, tessLang)
-				if text != "" {
-					if activeText != "" && textSimilarity(activeText, text) >= 0.82 {
-						activeEnd = currentTime + sampleInterval
-					} else {
-						flushSubtitle()
-						activeText = text
-						activeStart = currentTime
-						activeEnd = currentTime + sampleInterval
-					}
+			stats.framesProcessed++
+			if res.text != "" {
+				if activeText != "" && textSimilarity(activeText, res.text) >= 0.82 {
+					activeEnd = res.currentTime + sampleInterval
 				} else {
 					flushSubtitle()
+					activeText = res.text
+					activeStart = res.currentTime
+					activeEnd = res.currentTime + sampleInterval
 				}
+			} else {
+				flushSubtitle()
 			}
 		}
 
 		if time.Since(lastProgressAt) >= 100*time.Millisecond {
 			lastProgressAt = time.Now()
-			pct := math.Min(100, ((currentTime-startTime)/totalTime)*100)
+			pct := math.Min(100, ((res.currentTime-startTime)/totalTime)*100)
 			p.emit("vidglyph://pipeline-progress", map[string]any{
 				"taskId":          taskID,
-				"currentTime":     currentTime,
+				"currentTime":     res.currentTime,
 				"totalTime":       totalTime,
 				"percent":         pct,
-				"framesProcessed": framesProcessed,
-				"framesSkipped":   framesSkipped,
-				"subtitlesCount":  subtitlesCount,
+				"framesProcessed": stats.framesProcessed,
+				"framesSkipped":   stats.framesSkipped,
+				"subtitlesCount":  stats.subtitlesCount,
 			})
 		}
 	}
 
-	flushSubtitle()
-	_ = cmd.Wait()
-
-	status := "completed"
-	if ctx.Err() != nil {
-		status = "cancelled"
+	for res := range results {
+		pending[res.seq] = res
+		for {
+			ordered, ok := pending[nextSeq]
+			if !ok {
+				break
+			}
+			delete(pending, nextSeq)
+			applyResult(ordered)
+			nextSeq++
+		}
 	}
 
-	p.emit("vidglyph://pipeline-finished", map[string]any{
-		"taskId":          taskID,
-		"status":          status,
-		"totalFrames":     frameIdx,
-		"framesProcessed": framesProcessed,
-		"framesSkipped":   framesSkipped,
-		"subtitlesCount":  subtitlesCount,
-		"elapsedMs":       time.Since(startWall).Milliseconds(),
-	})
+	flushSubtitle()
+	return stats
 }
 
 // readNextPNG reads a single complete PNG frame from a continuous FFmpeg image2pipe stream.
@@ -342,16 +480,6 @@ func computeLumaDiff(a, b []uint8) float64 {
 		}
 	}
 	return sum / float64(len(a))
-}
-
-func runTesseractPipe(ctx context.Context, pngBytes []byte, lang string) string {
-	cmd := exec.CommandContext(ctx, "tesseract", "stdin", "stdout", "-l", lang, "--psm", "6")
-	cmd.Stdin = bytes.NewReader(pngBytes)
-	out, err := cmd.Output()
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(out))
 }
 
 func mapTesseractLang(lang string) string {

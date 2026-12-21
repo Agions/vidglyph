@@ -52,17 +52,3 @@ func (f *FileService) SaveSubtitlesFileDialog(defaultName string, content string
 	}
 	return path, nil
 }
-
-// WriteTextFile writes UTF-8 text to disk.
-func (f *FileService) WriteTextFile(path string, content string) error {
-	return os.WriteFile(path, []byte(content), 0o644)
-}
-
-// ReadTextFile reads UTF-8 text from disk.
-func (f *FileService) ReadTextFile(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	return string(data), nil
-}

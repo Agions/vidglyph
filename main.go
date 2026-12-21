@@ -17,6 +17,9 @@ import (
 var distAssets embed.FS
 
 func main() {
+	closeLog := service.InitLogger()
+	defer closeLog()
+
 	subFS, err := fs.Sub(distAssets, "dist")
 	if err != nil {
 		log.Fatalf("failed to load embedded dist assets: %v", err)
@@ -59,7 +62,7 @@ func main() {
 		MinWidth:        760,
 		MinHeight:       600,
 		URL:             "/",
-		DevToolsEnabled: true,
+		DevToolsEnabled: os.Getenv("VIDGLYPH_DEVTOOLS") == "1",
 	})
 
 	if capturePath := os.Getenv("VIDGLYPH_CAPTURE_PATH"); capturePath != "" {
