@@ -111,6 +111,18 @@ export const useSubtitleStore = defineStore('subtitle', () => {
     }
   }
 
+  /** 更新某条字幕时间戳（单位：毫秒） */
+  function updateSubtitleTiming(id: string, startTimeMs: number, endTimeMs: number, recordHistory = true) {
+    const target = subtitles.value.find((s) => s.id === id);
+    if (!target) return;
+    const nextStart = Math.max(0, Math.round(startTimeMs));
+    const nextEnd = Math.max(nextStart + 100, Math.round(endTimeMs));
+    if (target.startTime === nextStart && target.endTime === nextEnd) return;
+    if (recordHistory) pushHistory();
+    target.startTime = nextStart;
+    target.endTime = nextEnd;
+  }
+
   /** 删除某条字幕 */
   function removeSubtitle(id: string) {
     if (!subtitles.value.some((s) => s.id === id)) return;
@@ -157,6 +169,8 @@ export const useSubtitleStore = defineStore('subtitle', () => {
     redo,
     addSubtitles,
     updateSubtitleText,
+    updateSubtitleTiming,
+    recordHistorySnapshot: pushHistory,
     removeSubtitle,
     clearSubtitles,
     setROI,

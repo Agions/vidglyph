@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import LeftNavRail, { type NavSection } from './components/layout/LeftNavRail.vue'
 import TopToolbar from './components/layout/TopToolbar.vue'
 import VideoPlayer from './components/video/VideoPlayer.vue'
@@ -10,16 +10,42 @@ import UpdateModal from './components/layout/UpdateModal.vue'
 import ProjectModal from './components/project/ProjectModal.vue'
 import BatchWorkspaceModal from './components/batch/BatchWorkspaceModal.vue'
 import Toast from './components/common/toast.vue'
-import { useSubtitleStore } from './stores'
+import ConfirmDialog from './components/common/ConfirmDialog.vue'
+import ShortcutCheatsheetModal from './components/common/ShortcutCheatsheetModal.vue'
+import { useProjectStore, useSubtitleStore } from './stores'
 import { useWorkspaceController } from './composables/useWorkspaceController'
+import { useWorkspaceVideoImport } from './composables/useWorkspaceVideoImport'
 import { useAutoRoi } from './composables/useAutoRoi'
 import { useNotification } from './composables/useNotification'
+import { NativeBridge } from './services'
+import { Events } from '@wailsio/runtime'
+import { SubtitleExporter } from './utils/SubtitleExporter'
 
 const subtitleStore = useSubtitleStore()
+const projectStore = useProjectStore()
 const videoPlayerRef = ref<InstanceType<typeof VideoPlayer> | null>(null)
 const topToolbarRef = ref<InstanceType<typeof TopToolbar> | null>(null)
 const notifications = useNotification()
 const activePage = ref<NavSection>('workspace')
+const isShortcutsOpen = ref(false)
+const { importVideoPath } = useWorkspaceVideoImport()
+const unlistenFns: Array<() => void> = []
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+// 当已关联 SQLite 工程且未处于提取中时，防抖静默自动保存字幕草稿
+watch(
+  () => [subtitleStore.subtitles, subtitleStore.isExtracting, projectStore.currentProjectId] as const,
+  ([, extracting, projectId]) => {
+    if (autoSaveTimer) clearTimeout(autoSaveTimer)
+    if (!projectId || extracting) return
+    autoSaveTimer = setTimeout(() => {
+      void projectStore.saveCurrentProject().catch(() => {
+        // 静默草稿保存失败不打断用户编辑
+      })
+    }, 2500)
+  },
+  { deep: true },
+)
 
 const {
   isUpdateOpen,
@@ -57,7 +83,82 @@ async function handleAutoRoi() {
   )
 }
 
-/** 全局剪辑台快捷键：Cmd/Ctrl+O 导入，Cmd/Ctrl+E 开始/停止提取，Space 播放/暂停 */
+async function handleSaveProject() {
+  if (!subtitleStore.videoPath && !subtitleStore.videoUrl) {
+    activePage.value = 'projects'
+    return
+  }
+  try {
+    const id = await projectStore.saveCurrentProject()
+    if (id) {
+      notifications.success(`已保存工程「${projectStore.currentProjectName}」`)
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err)
+    notifications.error('保存工程失败', { detail: msg })
+  }
+}
+
+async function handleQuickExport() {
+  if (subtitleStore.subtitleCount === 0) {
+    notifications.info('暂无可导出的字幕，请先执行提取')
+    return
+  }
+  try {
+    const baseName = subtitleStore.videoFileName
+      ? subtitleStore.videoFileName.replace(/\.[^/.]+$/, '')
+      : 'vidglyph_subtitles'
+    const content = SubtitleExporter.exportToString(subtitleStore.subtitles, 'srt')
+    const saved = await NativeBridge.saveSubtitlesDialog(content, `${baseName}.srt`, 'srt')
+    if (saved) {
+      notifications.success(`已导出 SRT 字幕至 ${saved}`)
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err)
+    notifications.error('导出字幕失败', { detail: msg })
+  }
+}
+
+function handleNativeMenuAction(action: string) {
+  switch (action) {
+    case 'import':
+      activePage.value = 'workspace'
+      topToolbarRef.value?.triggerImport()
+      break
+    case 'save-project':
+      void handleSaveProject()
+      break
+    case 'toggle-extract':
+      activePage.value = 'workspace'
+      if (subtitleStore.isExtracting) cancelExtraction()
+      else handleStartExtraction()
+      break
+    case 'export':
+      void handleQuickExport()
+      break
+    case 'settings':
+    case 'nav-settings':
+      activePage.value = 'settings'
+      break
+    case 'nav-workspace':
+      activePage.value = 'workspace'
+      break
+    case 'nav-batch':
+      activePage.value = 'batch'
+      break
+    case 'nav-projects':
+      activePage.value = 'projects'
+      break
+    case 'shortcuts':
+      isShortcutsOpen.value = !isShortcutsOpen.value
+      break
+    case 'about':
+      notifications.info('VidGlyph · 字映 v0.0.2 — 本地优先的视频硬字幕光学解析与精编工坊')
+      break
+  }
+}
+
+/** 全局剪辑台快捷键 */
 function onGlobalKeydown(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null
   const isEditing =
@@ -65,23 +166,69 @@ function onGlobalKeydown(e: KeyboardEvent) {
     target?.tagName === 'TEXTAREA' ||
     target?.tagName === 'SELECT' ||
     target?.isContentEditable
+  const mod = e.metaKey || e.ctrlKey
+  const key = e.key.toLowerCase()
 
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
+  if (mod && key === 'o') {
     e.preventDefault()
+    activePage.value = 'workspace'
     topToolbarRef.value?.triggerImport()
     return
   }
 
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'e') {
+  if (mod && key === 's') {
+    e.preventDefault()
+    void handleSaveProject()
+    return
+  }
+
+  if (mod && e.shiftKey && key === 'e') {
+    e.preventDefault()
+    void handleQuickExport()
+    return
+  }
+
+  if (mod && key === 'e') {
     e.preventDefault()
     if (subtitleStore.isExtracting) cancelExtraction()
     else handleStartExtraction()
     return
   }
 
+  if (mod && key === ',') {
+    e.preventDefault()
+    activePage.value = 'settings'
+    return
+  }
+
+  if (mod && e.key === '/') {
+    e.preventDefault()
+    isShortcutsOpen.value = !isShortcutsOpen.value
+    return
+  }
+
+  if (mod && ['1', '2', '3', '4'].includes(e.key)) {
+    e.preventDefault()
+    const map: Record<string, NavSection> = {
+      '1': 'workspace',
+      '2': 'batch',
+      '3': 'projects',
+      '4': 'settings',
+    }
+    const next = map[e.key]
+    if (next) activePage.value = next
+    return
+  }
+
+  if (e.key === 'Escape' && isShortcutsOpen.value) {
+    e.preventDefault()
+    isShortcutsOpen.value = false
+    return
+  }
+
   if (isEditing) return
 
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+  if (mod && key === 'z') {
     e.preventDefault()
     if (e.shiftKey) {
       if (subtitleStore.redo()) notifications.info('已重做上一步字幕编辑')
@@ -91,14 +238,74 @@ function onGlobalKeydown(e: KeyboardEvent) {
     return
   }
 
-  if (e.code === 'Space' && (subtitleStore.videoUrl || subtitleStore.videoPoster)) {
+  if (activePage.value !== 'workspace' || !(subtitleStore.videoUrl || subtitleStore.videoPoster)) {
+    return
+  }
+
+  if (e.code === 'Space') {
     e.preventDefault()
     videoPlayerRef.value?.togglePlay()
+    return
+  }
+
+  const videoEl = videoPlayerRef.value?.getVideoElement() ?? null
+  if (key === 'k') {
+    e.preventDefault()
+    if (videoEl) videoEl.pause()
+    return
+  }
+  if (key === 'j' && videoEl) {
+    e.preventDefault()
+    videoEl.playbackRate = Math.max(0.5, Number((videoEl.playbackRate - 0.25).toFixed(2)))
+    notifications.info(`播放倍速 ${videoEl.playbackRate}x`, 1200)
+    return
+  }
+  if (key === 'l' && videoEl) {
+    e.preventDefault()
+    videoEl.playbackRate = Math.min(2.5, Number((videoEl.playbackRate + 0.25).toFixed(2)))
+    if (videoEl.paused) void videoEl.play()
+    notifications.info(`播放倍速 ${videoEl.playbackRate}x`, 1200)
+    return
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    e.preventDefault()
+    const step = e.shiftKey ? 0.1 : 1.0
+    const delta = e.key === 'ArrowRight' ? step : -step
+    const duration = subtitleStore.videoDuration || Number.POSITIVE_INFINITY
+    const nextTime = Math.min(duration, Math.max(0, subtitleStore.currentTime + delta))
+    subtitleStore.currentTime = Number(nextTime.toFixed(2))
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
-onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onGlobalKeydown)
+  if (NativeBridge.isDesktopEnv()) {
+    unlistenFns.push(
+      Events.On('vidglyph://menu-action', (event: { data?: Array<{ action?: string }> | { action?: string } }) => {
+        const raw = Array.isArray(event?.data) ? event.data[0] : event?.data
+        if (raw?.action) handleNativeMenuAction(raw.action)
+      }),
+    )
+    unlistenFns.push(
+      Events.On('vidglyph://files-dropped', (event: { data?: Array<{ files?: string[] }> | { files?: string[] } }) => {
+        const raw = Array.isArray(event?.data) ? event.data[0] : event?.data
+        const first = raw?.files?.[0]
+        if (first) {
+          activePage.value = 'workspace'
+          importVideoPath(first)
+        }
+      }),
+    )
+  }
+})
+
+onUnmounted(() => {
+  if (autoSaveTimer) clearTimeout(autoSaveTimer)
+  window.removeEventListener('keydown', onGlobalKeydown)
+  while (unlistenFns.length > 0) {
+    unlistenFns.pop()?.()
+  }
+})
 </script>
 
 <template>
@@ -107,6 +314,7 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
     <LeftNavRail
       :active-section="activeNavSection"
       @select="handleNavSelect"
+      @open-shortcuts="isShortcutsOpen = true"
     />
 
     <!-- 右侧主工作区列 -->
@@ -145,25 +353,30 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
         </section>
       </main>
 
-      <BatchWorkspaceModal
-        v-if="activePage === 'batch'"
-        :is-open="true"
-        :as-page="true"
-        @close="activePage = 'workspace'"
-      />
-      <ProjectModal
-        v-if="activePage === 'projects'"
-        :is-open="true"
-        :as-page="true"
-        @close="activePage = 'workspace'"
-      />
-      <SettingsModal
-        v-if="activePage === 'settings'"
-        :is-open="true"
-        :as-page="true"
-        @close="activePage = 'workspace'"
-        @update-found="handleUpdateFound"
-      />
+      <Transition name="vg-view" mode="out-in">
+        <BatchWorkspaceModal
+          v-if="activePage === 'batch'"
+          key="batch"
+          :is-open="true"
+          :as-page="true"
+          @close="activePage = 'workspace'"
+        />
+        <ProjectModal
+          v-else-if="activePage === 'projects'"
+          key="projects"
+          :is-open="true"
+          :as-page="true"
+          @close="activePage = 'workspace'"
+        />
+        <SettingsModal
+          v-else-if="activePage === 'settings'"
+          key="settings"
+          :is-open="true"
+          :as-page="true"
+          @close="activePage = 'workspace'"
+          @update-found="handleUpdateFound"
+        />
+      </Transition>
     </div>
 
     <UpdateModal
@@ -171,6 +384,11 @@ onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
       :update-info="currentUpdateInfo"
       @close="isUpdateOpen = false"
     />
+    <ShortcutCheatsheetModal
+      :is-open="isShortcutsOpen"
+      @close="isShortcutsOpen = false"
+    />
+    <ConfirmDialog />
     <Toast />
   </div>
 </template>

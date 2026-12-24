@@ -38,7 +38,7 @@ const hasVideo = computed(() => Boolean(subtitleStore.videoUrl || subtitleStore.
 const hasSubtitles = computed(() => subtitleStore.subtitleCount > 0)
 const workflowSteps = computed(() => [
   { id: 1, label: '导入', done: hasVideo.value, active: !hasVideo.value },
-  { id: 2, label: '选区', done: hasVideo.value && subtitleStore.isRoiActive && hasSubtitles.value, active: hasVideo.value && !subtitleStore.isExtracting && !hasSubtitles.value },
+  { id: 2, label: '框选', done: hasVideo.value && subtitleStore.isRoiActive && hasSubtitles.value, active: hasVideo.value && !subtitleStore.isExtracting && !hasSubtitles.value },
   { id: 3, label: '提取', done: hasSubtitles.value && !subtitleStore.isExtracting, active: subtitleStore.isExtracting },
   { id: 4, label: '校对', done: false, active: hasSubtitles.value && !subtitleStore.isExtracting },
 ])
@@ -61,21 +61,21 @@ onMounted(() => {
 async function onDownloadNativeModels() {
   if (isDownloadingModels.value) return
   isDownloadingModels.value = true
-  downloadStatusText.value = '连接节点...'
+  downloadStatusText.value = '正在准备...'
 
   try {
     const updated = await NativeBridge.downloadNativeOcrModels((prog) => {
-      if (prog.status === 'downloading') downloadStatusText.value = `拉取 ${prog.modelName}...`
+      if (prog.status === 'downloading') downloadStatusText.value = `下载 ${prog.modelName}...`
       else if (prog.status === 'completed') downloadStatusText.value = `校验 ${prog.modelName}...`
-      else if (prog.status === 'error') downloadStatusText.value = '重试中...'
+      else if (prog.status === 'error') downloadStatusText.value = '正在重试...'
     })
     nativeStatus.value = updated
     if (updated.ready) {
-      notifications.success('Rust 原生 ONNX 模型全量就绪，已激活极速流式硬加速提取！')
+      notifications.success('本地识别模型已就绪，现在可以离线高速提取字幕')
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
-    notifications.error(`模型装载失败: ${msg}`)
+    notifications.error('模型下载失败', { detail: msg })
   } finally {
     isDownloadingModels.value = false
   }
@@ -141,7 +141,7 @@ defineExpose({ triggerImport: onImportClick })
       <button
         type="button"
         class="nle-project-pill"
-        title="当前工程/媒体，点击管理 SQLite 工程库"
+        title="当前工程，点击管理工程 (⌘3)"
         @click="emit('openProjects')"
       >
         <span class="nle-pill-dot" :class="{ 'is-ready': hasVideo }"></span>
@@ -192,7 +192,7 @@ defineExpose({ triggerImport: onImportClick })
         type="button"
         :disabled="isDetectingROI"
         class="nle-btn nle-btn-ghost"
-        title="智能分析视频硬字幕轮廓并自动推荐 ROI 选区"
+        title="智能检测画面中的字幕位置并自动框选"
         @click="onAutoDetectROI"
       >
         <svg v-if="!isDetectingROI" class="w-3.5 h-3.5 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -202,20 +202,20 @@ defineExpose({ triggerImport: onImportClick })
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" />
           <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
         </svg>
-        <span>{{ isDetectingROI ? '定位中...' : '自动选区' }}</span>
+        <span>{{ isDetectingROI ? '识别中...' : '自动框选' }}</span>
       </button>
 
       <button
         type="button"
         class="nle-btn"
         :class="subtitleStore.isRoiActive ? 'nle-btn-roi-active' : 'nle-btn-ghost'"
-        title="开启/关闭视频预览画面上的 8 点手柄硬字幕选区"
+        title="显示或隐藏画面上的字幕识别区域框"
         @click="subtitleStore.isRoiActive = !subtitleStore.isRoiActive"
       >
         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5v4h2V7h2V5H3zm0 10v4h4v-2H5v-2H3zm14 4h4v-4h-2v2h-2v2zm2-14h-4v2h2v2h2V5z" />
         </svg>
-        <span>标定选区</span>
+        <span>字幕区域</span>
       </button>
     </div>
 
@@ -226,19 +226,19 @@ defineExpose({ triggerImport: onImportClick })
         <div
           v-if="nativeStatus.ready"
           class="nle-onnx-badge is-ready"
-          title="Rust 原生 ONNX 模型已全量就绪"
+          title="本地识别模型已就绪"
         >
           <span class="nle-onnx-dot"></span>
-          <span>ONNX 就绪</span>
+          <span>模型就绪</span>
         </div>
         <button
           v-else-if="!isDownloadingModels"
           type="button"
           class="nle-onnx-badge is-download"
-          title="点击一键高速拉取 PP-OCRv4 ONNX 模型（~15MB）"
+          title="点击下载本地 PP-OCRv4 识别模型（约 15MB）"
           @click="onDownloadNativeModels"
         >
-          <span>装载原生模型</span>
+          <span>下载模型</span>
         </button>
         <div v-else class="nle-onnx-badge is-loading">
           <span>{{ downloadStatusText }}</span>
@@ -288,24 +288,24 @@ defineExpose({ triggerImport: onImportClick })
       </div>
 
       <!-- Mode Segmented Toggle -->
-      <div class="nle-segmented" role="group" aria-label="识别引擎模式">
+      <div class="nle-segmented" role="group" aria-label="识别方式">
         <button
           type="button"
           class="nle-seg-btn"
           :class="{ 'is-active': subtitleStore.ocrMode === 'local' }"
-          title="使用本地轻量 ONNX 流式识别引擎"
+          title="使用本地离线引擎识别字幕，视频不会离开你的设备"
           @click="subtitleStore.ocrMode = 'local'"
         >
-          本地 ONNX
+          本地识别
         </button>
         <button
           type="button"
           class="nle-seg-btn"
           :class="{ 'is-active is-cloud': subtitleStore.ocrMode === 'cloud' }"
-          title="使用云端视觉大模型 (Gemini / OpenAI Vision)"
+          title="使用云端视觉模型识别复杂字体与背景（需配置 API Key）"
           @click="subtitleStore.ocrMode = 'cloud'"
         >
-          云端 AI
+          云端识别
         </button>
       </div>
 
@@ -345,6 +345,7 @@ defineExpose({ triggerImport: onImportClick })
   gap: 10px;
   user-select: none;
   z-index: 40;
+  --wails-draggable: drag;
 }
 
 .nle-topbar-left,
@@ -353,6 +354,7 @@ defineExpose({ triggerImport: onImportClick })
   display: flex;
   align-items: center;
   gap: 8px;
+  --wails-draggable: no-drag;
 }
 
 .nle-project-pill {
@@ -447,6 +449,10 @@ defineExpose({ triggerImport: onImportClick })
   &:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.97);
   }
 }
 
@@ -597,6 +603,10 @@ defineExpose({ triggerImport: onImportClick })
   &:disabled {
     opacity: 0.4;
     cursor: not-allowed;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.97);
   }
 
   &.is-extracting {

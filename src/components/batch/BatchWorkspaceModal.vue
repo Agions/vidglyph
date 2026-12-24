@@ -90,8 +90,8 @@ watch(
             </svg>
           </div>
           <div>
-            <h2 id="batch-modal-title" class="vg-head-title">批量视频生产线</h2>
-            <p class="vg-head-sub">多视频队列硬件加速调度 · 无人值守硬字幕流式提取</p>
+            <h2 id="batch-modal-title" class="vg-head-title">批量处理</h2>
+            <p class="vg-head-sub">添加多个视频自动排队提取，实时追踪处理进度</p>
           </div>
         </div>
 

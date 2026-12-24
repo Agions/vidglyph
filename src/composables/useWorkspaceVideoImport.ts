@@ -9,7 +9,7 @@ import { NativeBridge } from '@/services'
 import { useSubtitleStore } from '@/stores'
 import { logger } from '@/utils/logger'
 
-/** 支持导入的视频扩展名（与 Rust 文件对话框过滤器保持一致） */
+/** 支持导入的视频扩展名（与 Go 文件对话框过滤器保持一致） */
 export const SUPPORTED_VIDEO_EXTENSIONS = [
   'mp4', 'mkv', 'avi', 'mov', 'webm', 'flv', 'm4v', 'wmv', '3gp',
 ] as const

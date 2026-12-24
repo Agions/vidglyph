@@ -141,14 +141,7 @@ $transition-fast:   $duration-fast;
 $transition-normal: $duration-normal;
 $transition-slow:   $duration-slow;
 
-// Reduced motion: disable all transforms
-@media (prefers-reduced-motion: reduce) {
-  $duration-instant: 0ms;
-  $duration-fast:     0ms;
-  $duration-normal:   0ms;
-  $duration-slow:     0ms;
-  $duration-slower:   0ms;
-}
+// Reduced motion is handled at runtime via CSS custom properties in global.scss
 
 // ── Layout ────────────────────────────────────────────────────────
 $toolbar-height:     52px;

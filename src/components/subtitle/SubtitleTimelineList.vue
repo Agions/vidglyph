@@ -7,7 +7,7 @@
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
         </svg>
         <span class="text-sm font-semibold text-slate-100 flex items-center gap-2">
-          <span>提取字幕卡尺 ({{ subtitleStore.subtitleCount }})</span>
+          <span>字幕列表 ({{ subtitleStore.subtitleCount }})</span>
           <span v-if="isFiltering" class="text-[11px] text-teal-300 font-normal">/ 筛选 {{ visibleSubtitles.length }}</span>
 
           <!-- 时间轴校验健康状态胶囊 -->
@@ -58,13 +58,13 @@
         <button
           v-if="subtitleStore.subtitleCount > 0 && !isAiRunning"
           class="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white text-xs font-semibold rounded-lg shadow-md shadow-indigo-950/80 transition cursor-pointer"
-          title="使用 AI 智能分析并纠正提取文本中的错别字与语法标点"
+          title="使用 AI 修正字幕中的错别字与标点"
           @click="onAiCorrect"
         >
           <svg class="w-3.5 h-3.5 fill-current text-cyan-200" viewBox="0 0 24 24">
             <path d="M12 2L9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2z"/>
           </svg>
-          <span>AI 润色</span>
+          <span>AI 校对</span>
         </button>
 
         <!-- 润色进行中：显示进度并提供取消 -->
@@ -95,7 +95,7 @@
         <button
           v-if="diffEntries.length > 0"
           class="flex items-center gap-1 px-2.5 py-1.5 bg-indigo-950/80 hover:bg-indigo-900 border border-indigo-700/80 text-indigo-300 text-xs font-semibold rounded-lg shadow transition cursor-pointer"
-          title="查看并审核 AI 润色对比差异"
+          title="查看并审核 AI 校对的修改差异"
           @click="isDiffModalOpen = true"
         >
           <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
@@ -361,6 +361,7 @@ import {
   validateSubtitleTimeline,
 } from '../../core';
 import { useNotification } from '../../composables/useNotification';
+import { useConfirm } from '../../composables/useConfirm';
 import {
   useAiCorrection,
   type AiCorrectionFailure,
@@ -374,6 +375,7 @@ const emit = defineEmits<{
 const subtitleStore = useSubtitleStore();
 const securityStore = useSecurityStore();
 const notifications = useNotification();
+const { confirm } = useConfirm();
 
 /** 导出格式清单（与 core/Exporter 支持的格式保持一致） */
 const EXPORT_FORMATS: ReadonlyArray<{ value: ExportFormat; label: string }> = [
@@ -476,11 +478,29 @@ const isDiffModalOpen = ref(false);
 const diffEntries = ref<DiffEntry[]>([]);
 const originalTextMap = ref<Map<string, string>>(new Map());
 
-function onClearSubtitles() {
+async function onClearSubtitles() {
+  const count = subtitleStore.subtitleCount;
+  if (count === 0) return;
+  const accepted = await confirm({
+    title: '清空当前字幕列表',
+    message: `确定要清空当前的 ${count} 条字幕吗？清空后仍可通过「撤销」恢复。`,
+    confirmText: '清空字幕',
+    cancelText: '取消',
+    variant: 'warning',
+  });
+  if (!accepted) return;
   subtitleStore.clearSubtitles();
   diffEntries.value = [];
   originalTextMap.value.clear();
   failedItems.value = [];
+  notifications.info(`已清空 ${count} 条字幕`, {
+    action: {
+      label: '撤销',
+      onClick: () => {
+        if (subtitleStore.undo()) notifications.success('已恢复被清空的字幕');
+      },
+    },
+  });
 }
 
 const failedItemMap = computed(() => {

@@ -4,12 +4,12 @@
 
 # VidGlyph · 字映
 
-**本地优先的 Go 原生视频硬字幕光学解析与多轨精编工坊**  
-*Precision Video Hardcoded Subtitle Extraction & Optical Multitrack Studio*
+**本地优先的视频硬字幕提取与精编工坊**  
+*Local-First Video Hardcoded Subtitle Extraction & Editing Studio*
 
 [![Wails v3](https://img.shields.io/badge/Wails-v3-38BDF8?style=flat-square&logo=go&logoColor=white)](https://v3.wails.io)
 [![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
-[![Vue 3](https://img.shields.io/badge/Vue-3.5-42B883?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org)
+[![Vue 3](https://img.shields.io/badge/Vue-3.4+-42B883?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![License](https://img.shields.io/badge/License-MIT-818CF8?style=flat-square)](./LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-macOS_%7C_Windows_%7C_Linux-10B981?style=flat-square)](#快速开始)
@@ -51,15 +51,20 @@
 ### 3. 8 点手柄 ROI 选区与智能 Auto-ROI
 - 视频监控器上自由拖拽缩放归一化（`0~1`）矩形选区；支持一键触发 Go 原生底部水平梯度边缘密度分析（`AutoDetectROI`），自动锁定硬字幕带位置。
 
-### 4. 多轨音频波形时间轴与 AI 差分校对
-- **音画双轨对齐**：底部 `A1 Audio` 音频波形与 `S1 字幕轨` 同轴联动，支持点击跳转与滚轮微调。
-- **AI 上下文润色**：支持云端视觉/语言大模型结合前后文校对错别字与标点，提供红绿双栏差分审核视窗。
+### 4. 多轨音频波形时间轴与 AI 校对对比
+- **音画双轨交互**：底部 `A1 音频轨` 与 `S1 字幕轨` 同轴联动，支持拖拽播放头实时 Scrubbing、时间轴水平缩放（`1.0×`–`8.0×` / `⌘+滚轮`）、拖拽字幕块整体平移及拉伸左右边缘微调时间戳（附磁吸对齐与撤销快照）。
+- **AI 上下文校对**：支持云端视觉/语言大模型结合前后文修正错别字与标点，提供红绿双栏对比审核视窗。
 
-### 5. 批量生产线与本地工程库
-- **批量视频生产线**：顶部实时 KPI 指标卡片（队列总数 / 提取中 / 已完成 / 累计字幕数），支持多视频排队与独立进度追踪。
-- **本地工程库与 `.vidglyph` 工程包**：工程快照本地持久化管理、实时关键词检索，并支持一键导出/导入 `.vidglyph` 独立工程包跨设备流转。
+### 5. 原生桌面体验与键盘工作流
+- **完整系统集成**：提供 macOS 原生菜单栏（文件 / 编辑 / 视图 / 窗口）、全窗口原生文件拖放导入、窗口尺寸/位置重启记忆，以及后台提取任务运行时的关闭确认保护。
+- **高效快捷键体系**：内置 `⌘/` 快捷键速查面板，支持 `⌘O` 导入、`⌘S` 保存、`⌘E` 提取、`⌘⇧E` 快速导出 SRT、`⌘1-4` 切换视图、`⌘,` 设置、`⌘Z`/`⌘⇧Z` 撤销重做、`Space`/`J`/`K`/`L`/`←`/`→` 播放控制。
+- **统一反馈与异常恢复**：应用内深色确认弹窗替代原生 `confirm()`；Toast 支持悬停暂停、同文案去重折叠、一键撤销与错误详情复制。
 
-### 6. 系统原生钥匙串安全保护
+### 6. 批量处理与本地工程管理
+- **批量处理队列**：顶部实时 KPI 指标卡片（队列总数 / 提取中 / 已完成 / 累计字幕数），支持多视频排队与独立进度追踪。
+- **工程管理与 `.vidglyph` 工程包**：工程快照本地持久化管理、防抖静默自动保存、实时关键词检索，并支持一键导出/导入 `.vidglyph` 独立工程包跨设备继续编辑。
+
+### 7. 系统原生钥匙串安全保护
 - 集成 `go-keyring`，敏感 API Key 优先存入操作系统钥匙串（macOS Keychain / Windows 凭据管理器 / Linux Secret Service），受限环境自动降级至内存安全容器。
 
 ---

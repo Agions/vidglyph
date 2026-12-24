@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useProjectStore, useSubtitleStore } from '@/stores'
 import { useNotification } from '@/composables/useNotification'
+import { useConfirm } from '@/composables/useConfirm'
 import { NativeBridge } from '@/services'
 import { formatTimecode } from '@/utils/subtitle-format'
 
@@ -17,6 +18,7 @@ const emit = defineEmits<{
 const projectStore = useProjectStore()
 const subtitleStore = useSubtitleStore()
 const notifications = useNotification()
+const { confirm } = useConfirm()
 
 const newProjectName = ref('')
 const searchQuery = ref('')
@@ -67,13 +69,20 @@ async function onLoadProject(projectId: string) {
 }
 
 async function onDeleteProject(projectId: string, name: string) {
-  if (!confirm(`确定要删除工程「${name}」及其全部字幕记录吗？此操作无法撤销。`)) return
+  const accepted = await confirm({
+    title: '删除工程确认',
+    message: `确定要删除工程「${name}」及其全部字幕记录吗？此操作无法撤销。`,
+    confirmText: '确认删除',
+    cancelText: '取消',
+    variant: 'danger',
+  })
+  if (!accepted) return
   try {
     await projectStore.deleteProject(projectId)
     notifications.info(`已删除工程 [${name}]`)
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
-    notifications.error(`删除失败：${msg}`)
+    notifications.error('删除工程失败', { detail: msg })
   }
 }
 
@@ -119,8 +128,8 @@ function onKeydown(e: KeyboardEvent) {
             </svg>
           </div>
           <div>
-            <h2 id="project-modal-title" class="vg-head-title">本地工程库</h2>
-            <p class="vg-head-sub">工程快照持久化管理 · 支持 .vidglyph 独立工程包跨设备流转</p>
+            <h2 id="project-modal-title" class="vg-head-title">工程管理</h2>
+            <p class="vg-head-sub">保存工程快照，支持导出 .vidglyph 工程包跨设备继续编辑</p>
           </div>
         </div>
 
@@ -188,7 +197,7 @@ function onKeydown(e: KeyboardEvent) {
             {{ searchQuery ? '未找到匹配的工程记录' : '工程库暂无已保存项目' }}
           </p>
           <p class="vg-empty-sub">
-            {{ searchQuery ? '尝试更换关键词或清空搜索条件' : '在工作台导入视频并完成选区标定后，可在上方将进度一键归档入库' }}
+            {{ searchQuery ? '尝试更换关键词或清空搜索' : '在工作台导入视频并框选字幕区域后，可在此保存工程进度' }}
           </p>
         </div>
 

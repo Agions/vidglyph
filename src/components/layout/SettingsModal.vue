@@ -1,112 +1,110 @@
 <template>
   <div
     v-if="isOpen"
-    :class="asPage ? 'flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden select-none' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 select-none'"
+    :class="asPage ? 'vg-settings-page' : 'vg-modal-backdrop'"
     @click.self="!asPage && $emit('close')"
   >
     <div
       ref="dialogRef"
-      :class="asPage ? 'flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden bg-transparent' : 'nle-modal-dialog w-full max-w-lg overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150'"
+      class="vg-settings-shell"
+      :class="{ 'is-page': asPage }"
       :role="asPage ? undefined : 'dialog'"
       :aria-modal="asPage ? undefined : 'true'"
       aria-labelledby="settings-title"
       tabindex="-1"
     >
       <!-- Header -->
-      <header
-        :class="asPage
-          ? 'flex items-center justify-between px-7 py-4 border-b border-white/[0.07] bg-[#111520]/90 shrink-0'
-          : 'nle-modal-header flex items-center justify-between px-6 py-4 shrink-0'"
-      >
-        <div class="flex items-center gap-3">
-          <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400 shrink-0">
-            <svg class="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
+      <header class="vg-settings-head">
+        <div class="vg-head-title-group">
+          <div class="vg-head-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/>
             </svg>
           </div>
           <div>
-            <h2 id="settings-title" class="text-sm font-bold text-slate-100">
-              全局设置与安全密钥管理
-            </h2>
-            <p v-if="asPage" class="text-[11px] text-slate-400 mt-0.5">
-              配置云端视觉模型凭据、默认光学提取参数与版本更新
-            </p>
+            <h2 id="settings-title" class="vg-head-title">设置</h2>
+            <p class="vg-head-sub">管理识别参数、云端 AI 凭据与应用更新</p>
           </div>
         </div>
 
-        <div v-if="asPage" class="flex items-center gap-2.5">
+        <div v-if="asPage" class="vg-head-actions">
           <button
-            class="px-3.5 py-2 text-xs bg-rose-950/70 hover:bg-rose-900/90 border border-rose-800/70 text-rose-300 rounded-lg transition cursor-pointer"
+            type="button"
+            class="vg-btn vg-btn-danger"
             @click="onClearCredentials"
           >
-            抹除所有密钥
+            清除密钥
           </button>
           <button
-            class="px-4 py-2 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg shadow-lg shadow-emerald-950/50 transition cursor-pointer"
+            type="button"
+            class="vg-btn vg-btn-emerald"
             @click="onSave"
           >
-            保存并应用
+            保存设置
           </button>
         </div>
 
-        <button v-else class="text-slate-400 hover:text-white transition cursor-pointer" aria-label="关闭设置" title="关闭设置" @click="$emit('close')">
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        <button
+          v-else
+          type="button"
+          class="vg-close-btn"
+          aria-label="关闭设置"
+          title="关闭设置"
+          @click="$emit('close')"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
         </button>
       </header>
 
       <!-- Body -->
-      <div :class="asPage ? 'flex-1 min-h-0 overflow-y-auto px-7 py-6 text-xs text-slate-300' : 'p-6 space-y-5 text-xs text-slate-300'">
-        <div :class="asPage ? 'max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-5 items-start' : 'space-y-5'">
+      <div class="vg-settings-body">
+        <div class="vg-settings-grid">
           <!-- Left Column: Credentials + Updates -->
-          <div class="space-y-5">
-            <section class="p-5 bg-[#121622]/90 border border-white/[0.07] rounded-2xl space-y-4">
-              <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
-                <h3 class="text-xs font-bold text-slate-100">云端 AI 与凭据安全</h3>
-                <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
-                  系统钥匙串优先
-                </span>
+          <div class="vg-settings-col">
+            <section class="vg-card">
+              <div class="vg-card-head">
+                <h3 class="vg-card-title">云端 AI 与凭据安全</h3>
+                <span class="vg-badge-emerald">系统钥匙串优先</span>
               </div>
 
-              <!-- 云端 API Key -->
-              <div class="space-y-1.5">
-                <label class="font-semibold text-slate-200 block">云端 API Key (Gemini / OpenAI Vision)</label>
+              <div class="vg-field">
+                <label class="vg-label">云端 API Key (Gemini / OpenAI Vision)</label>
                 <input
                   v-model="tempApiKey"
                   type="password"
                   placeholder="输入您的 API Key"
-                  class="w-full bg-slate-950/90 border border-slate-800 focus:border-emerald-500 rounded-lg px-3 py-2 text-slate-100 text-xs focus:outline-none transition font-mono"
+                  class="vg-input is-mono"
                 />
-                <p class="text-[11px] text-slate-500 leading-relaxed">
-                  桌面端优先存入操作系统安全钥匙串（Keychain / Credential Manager），不会明文落盘。
+                <p class="vg-hint">
+                  桌面端优先保存至系统钥匙串（Keychain / 凭据管理器），不会以明文写入磁盘。
                 </p>
               </div>
 
-              <!-- Custom Cloud Endpoint -->
-              <div class="space-y-1.5">
-                <label class="font-semibold text-slate-200 block">云端 API Endpoint URL</label>
+              <div class="vg-field">
+                <label class="vg-label">云端 API Endpoint URL</label>
                 <input
                   v-model="tempEndpoint"
                   type="text"
                   placeholder="https://..."
-                  class="w-full bg-slate-950/90 border border-slate-800 focus:border-emerald-500 rounded-lg px-3 py-2 text-slate-100 text-xs focus:outline-none transition font-mono"
+                  class="vg-input is-mono"
                 />
               </div>
             </section>
 
-            <!-- 软件版本与自动检查更新 -->
-            <section class="p-5 bg-[#121622]/90 border border-white/[0.07] rounded-2xl flex items-center justify-between gap-4">
+            <section class="vg-card vg-version-card">
               <div>
-                <span class="font-bold text-slate-100 block">软件版本与更新</span>
-                <span class="text-[11px] text-slate-400 font-mono mt-1 block">
-                  VidGlyph Desktop v{{ UpdaterService.CURRENT_VERSION }}
-                </span>
+                <h3 class="vg-card-title">软件版本与更新</h3>
+                <p class="vg-version-meta">VidGlyph Desktop v{{ UpdaterService.CURRENT_VERSION }}</p>
               </div>
               <button
+                type="button"
                 :disabled="isCheckingUpdate"
-                class="px-3.5 py-2 text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 border border-slate-700 rounded-lg transition flex items-center gap-1.5 cursor-pointer shrink-0"
+                class="vg-btn vg-btn-secondary"
                 @click="onCheckForUpdates"
               >
-                <svg class="w-3.5 h-3.5 stroke-current" fill="none" viewBox="0 0 24 24">
+                <svg class="vg-btn-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
                 <span>{{ isCheckingUpdate ? '检测中...' : '检查更新' }}</span>
@@ -115,121 +113,124 @@
           </div>
 
           <!-- Right Column: Extraction Parameters -->
-          <section class="p-5 bg-[#121622]/90 border border-white/[0.07] rounded-2xl space-y-4">
-            <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
-              <h3 class="text-xs font-bold text-slate-100">默认提取参数</h3>
-              <button
-                class="text-[11px] text-teal-300 hover:text-teal-200 transition cursor-pointer"
-                @click="onResetExtractionConfig"
-              >
-                恢复默认
-              </button>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3.5">
-              <label class="space-y-1.5">
-                <span class="text-[11px] text-slate-400 block">识别语言</span>
-                <select
-                  v-model="configDraft.language"
-                  class="w-full bg-slate-950/90 border border-slate-800 focus:border-emerald-500 rounded-lg px-2.5 py-2 text-slate-100 text-xs focus:outline-none"
+          <div class="vg-settings-col">
+            <section class="vg-card">
+              <div class="vg-card-head">
+                <h3 class="vg-card-title">默认提取参数</h3>
+                <button
+                  type="button"
+                  class="vg-link-btn"
+                  @click="onResetExtractionConfig"
                 >
-                  <option v-for="lang in supportedLanguages" :key="lang.value" :value="lang.value">
-                    {{ lang.label }}
-                  </option>
-                </select>
+                  恢复默认
+                </button>
+              </div>
+
+              <div class="vg-params-grid">
+                <label class="vg-field">
+                  <span class="vg-label">识别语言</span>
+                  <select v-model="configDraft.language" class="vg-input">
+                    <option v-for="lang in supportedLanguages" :key="lang.value" :value="lang.value">
+                      {{ lang.label }}
+                    </option>
+                  </select>
+                </label>
+
+                <label class="vg-field">
+                  <span class="vg-label">采样间隔（秒）</span>
+                  <input
+                    v-model.number="configDraft.sampleInterval"
+                    type="number"
+                    :min="MIN_SAMPLE_INTERVAL"
+                    :max="MAX_SAMPLE_INTERVAL"
+                    step="0.5"
+                    class="vg-input is-mono"
+                  />
+                </label>
+
+                <label class="vg-field">
+                  <span class="vg-label">起始时间（秒）</span>
+                  <input
+                    v-model.number="configDraft.startTime"
+                    type="number"
+                    min="0"
+                    step="1"
+                    class="vg-input is-mono"
+                  />
+                </label>
+
+                <label class="vg-field">
+                  <span class="vg-label">结束时间（留空 = 到片尾）</span>
+                  <input
+                    :value="configDraft.endTime ?? ''"
+                    type="number"
+                    min="0"
+                    step="1"
+                    placeholder="到片尾"
+                    class="vg-input is-mono"
+                    @input="onEndTimeInput"
+                  />
+                </label>
+
+                <label class="vg-field is-span-2">
+                  <div class="vg-range-head">
+                    <span class="vg-label">最低置信度阈值（低于该值的识别结果会被丢弃）</span>
+                    <span class="vg-range-val">{{ configDraft.minConfidence }}%</span>
+                  </div>
+                  <input
+                    v-model.number="configDraft.minConfidence"
+                    type="range"
+                    min="0"
+                    max="95"
+                    step="5"
+                    class="vg-range"
+                  />
+                </label>
+              </div>
+
+              <label class="vg-checkbox-row">
+                <input v-model="configDraft.preprocessDenoise" type="checkbox" class="vg-checkbox" />
+                <span>本地引擎启用帧预处理降噪（提升低对比度字幕识别率，耗时略增）</span>
               </label>
 
-              <label class="space-y-1.5">
-                <span class="text-[11px] text-slate-400 block">采样间隔（秒）</span>
-                <input
-                  v-model.number="configDraft.sampleInterval"
-                  type="number"
-                  :min="MIN_SAMPLE_INTERVAL"
-                  :max="MAX_SAMPLE_INTERVAL"
-                  step="0.5"
-                  class="w-full bg-slate-950/90 border border-slate-800 focus:border-emerald-500 rounded-lg px-2.5 py-2 text-slate-100 text-xs focus:outline-none font-mono"
-                />
-              </label>
-
-              <label class="space-y-1.5">
-                <span class="text-[11px] text-slate-400 block">起始时间（秒）</span>
-                <input
-                  v-model.number="configDraft.startTime"
-                  type="number"
-                  min="0"
-                  step="1"
-                  class="w-full bg-slate-950/90 border border-slate-800 focus:border-emerald-500 rounded-lg px-2.5 py-2 text-slate-100 text-xs focus:outline-none font-mono"
-                />
-              </label>
-
-              <label class="space-y-1.5">
-                <span class="text-[11px] text-slate-400 block">结束时间（留空 = 到片尾）</span>
-                <input
-                  :value="configDraft.endTime ?? ''"
-                  type="number"
-                  min="0"
-                  step="1"
-                  placeholder="到片尾"
-                  class="w-full bg-slate-950/90 border border-slate-800 focus:border-emerald-500 rounded-lg px-2.5 py-2 text-slate-100 text-xs focus:outline-none font-mono"
-                  @input="onEndTimeInput"
-                />
-              </label>
-
-              <label class="space-y-2 col-span-2 pt-1">
-                <div class="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>最低置信度阈值（低于该值的识别结果会被丢弃）</span>
-                  <span class="font-mono text-emerald-300 font-semibold">{{ configDraft.minConfidence }}%</span>
-                </div>
-                <input
-                  v-model.number="configDraft.minConfidence"
-                  type="range"
-                  min="0"
-                  max="95"
-                  step="5"
-                  class="w-full accent-emerald-500"
-                />
-              </label>
-            </div>
-
-            <label class="flex items-center gap-2.5 text-[11px] text-slate-300 pt-1 cursor-pointer">
-              <input v-model="configDraft.preprocessDenoise" type="checkbox" class="accent-emerald-500" />
-              本地引擎启用帧预处理降噪（提升低对比度字幕识别率，耗时略增）
-            </label>
-
-            <p v-if="configErrors.length > 0" class="text-[11px] text-rose-400 pt-1">
-              {{ configErrors[0] }}
-            </p>
-            <p v-else class="text-[11px] text-slate-500 pt-1">
-              当前配置合法，保存后对后续提取任务生效。
-            </p>
-          </section>
+              <p v-if="configErrors.length > 0" class="vg-status-error">
+                {{ configErrors[0] }}
+              </p>
+              <p v-else class="vg-hint">
+                当前配置合法，保存后对后续提取任务生效。
+              </p>
+            </section>
+          </div>
         </div>
       </div>
 
       <!-- Modal-only Footer -->
-      <div v-if="!asPage" class="px-6 py-3.5 bg-slate-950 border-t border-slate-800 flex items-center justify-between shrink-0">
+      <footer v-if="!asPage" class="vg-settings-foot">
         <button
-          class="px-3 py-1.5 text-xs bg-rose-950/80 hover:bg-rose-900 border border-rose-800 text-rose-300 rounded-lg transition cursor-pointer"
+          type="button"
+          class="vg-btn vg-btn-danger"
           @click="onClearCredentials"
         >
           抹除所有密钥
         </button>
 
-        <div class="flex items-center gap-3">
+        <div class="vg-foot-actions">
           <button
-            class="px-4 py-1.5 text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition cursor-pointer"
+            type="button"
+            class="vg-btn vg-btn-secondary"
             @click="$emit('close')"
           >
             取消
           </button>
           <button
-            class="px-4 py-1.5 text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-lg shadow transition cursor-pointer"
+            type="button"
+            class="vg-btn vg-btn-emerald"
             @click="onSave"
           >
             保存并应用
           </button>
         </div>
-      </div>
+      </footer>
     </div>
   </div>
 </template>
@@ -343,3 +344,377 @@ function onKeydown(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onKeydown));
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 </script>
+
+<style lang="scss" scoped>
+.vg-settings-page {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  user-select: none;
+}
+
+.vg-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(5, 7, 12, 0.76);
+  backdrop-filter: blur(10px);
+  user-select: none;
+}
+
+.vg-settings-shell {
+  width: 100%;
+  max-width: 780px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #131722 0%, #0d1017 100%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  color: $text-primary;
+
+  &.is-page {
+    flex: 1;
+    max-width: none;
+    max-height: none;
+    height: 100%;
+    border-radius: 0;
+    border: none;
+    box-shadow: none;
+    background: transparent;
+  }
+}
+
+.vg-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 28px;
+  background: radial-gradient(circle at 0% 0%, rgba(16, 185, 129, 0.1) 0%, transparent 50%), rgba(17, 21, 32, 0.9);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  flex-shrink: 0;
+  --wails-draggable: drag;
+}
+
+.vg-head-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vg-head-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(56, 189, 248, 0.14));
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #34d399;
+  box-shadow: 0 0 18px rgba(16, 185, 129, 0.14);
+
+  svg {
+    width: 19px;
+    height: 19px;
+  }
+}
+
+.vg-head-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.vg-head-sub {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.vg-head-actions,
+.vg-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  --wails-draggable: no-drag;
+}
+
+.vg-close-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #94a3b8;
+  cursor: pointer;
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  &:hover {
+    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.06);
+  }
+}
+
+.vg-settings-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 28px;
+}
+
+.vg-settings-grid {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 860px) {
+  .vg-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.vg-settings-col {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.vg-card {
+  background: rgba(18, 22, 34, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 14px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.vg-version-card {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.vg-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.vg-card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.vg-badge-emerald {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  color: #6ee7b7;
+}
+
+.vg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  &.is-span-2 {
+    grid-column: span 2;
+  }
+}
+
+.vg-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.vg-input {
+  width: 100%;
+  background: rgba(9, 11, 17, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 9px;
+  padding: 9px 12px;
+  font-size: 12px;
+  color: #f8fafc;
+  outline: none;
+  transition: border-color 0.15s ease;
+
+  &.is-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  &:focus {
+    border-color: #10b981;
+  }
+}
+
+.vg-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.vg-version-meta {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #94a3b8;
+}
+
+.vg-params-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.vg-range-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vg-range-val {
+  font-size: 12px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #34d399;
+}
+
+.vg-range {
+  width: 100%;
+  accent-color: #10b981;
+  cursor: pointer;
+}
+
+.vg-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.vg-checkbox {
+  accent-color: #10b981;
+  cursor: pointer;
+}
+
+.vg-status-error {
+  margin: 0;
+  font-size: 11px;
+  color: #fb7185;
+}
+
+.vg-link-btn {
+  background: transparent;
+  border: none;
+  font-size: 11px;
+  color: #2dd4bf;
+  cursor: pointer;
+  padding: 0;
+
+  &:hover {
+    color: #5eead4;
+  }
+}
+
+.vg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  border: 1px solid transparent;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.vg-btn-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.vg-btn-emerald {
+  background: #059669;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.3);
+
+  &:hover:not(:disabled) {
+    background: #10b981;
+  }
+}
+
+.vg-btn-secondary {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e2e8f0;
+
+  &:hover:not(:disabled) {
+    background: rgba(51, 65, 85, 0.9);
+  }
+}
+
+.vg-btn-danger {
+  background: rgba(136, 19, 55, 0.55);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fda4af;
+
+  &:hover:not(:disabled) {
+    background: rgba(159, 18, 57, 0.75);
+  }
+}
+
+.vg-settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  background: rgba(10, 12, 18, 0.95);
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  flex-shrink: 0;
+}
+</style>

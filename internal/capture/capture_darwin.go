@@ -54,6 +54,17 @@ int captureNSWindowPNG(void *nsWindowPtr, const char *outPath) {
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC));
     return result;
 }
+
+void setMacAppIcon(const void *bytes, int length) {
+    if (bytes == NULL || length <= 0) return;
+    NSData *data = [NSData dataWithBytes:bytes length:(NSUInteger)length];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSImage *img = [[NSImage alloc] initWithData:data];
+        if (img != nil) {
+            [NSApp setApplicationIconImage:img];
+        }
+    });
+}
 */
 import "C"
 import (
@@ -70,4 +81,12 @@ func CaptureWindowPNG(nativeWindow unsafe.Pointer, outPath string) error {
 		return fmt.Errorf("captureNSWindowPNG failed with code %d", int(rc))
 	}
 	return nil
+}
+
+// SetAppIcon sets the macOS Dock / Cmd+Tab application icon from PNG bytes at runtime.
+func SetAppIcon(pngBytes []byte) {
+	if len(pngBytes) == 0 {
+		return
+	}
+	C.setMacAppIcon(unsafe.Pointer(&pngBytes[0]), C.int(len(pngBytes)))
 }

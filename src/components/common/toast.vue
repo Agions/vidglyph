@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { useNotification } from '@/composables/useNotification'
+import { reactive } from 'vue'
+import { useNotification, type Notification } from '@/composables/useNotification'
 
-const { notifications, remove } = useNotification()
+const { notifications, remove, pause, resume } = useNotification()
+const expandedDetails = reactive<Record<number, boolean>>({})
+const copiedId = reactive<Record<number, boolean>>({})
 
-function getIcon(type: string) {
+function getIcon(type: Notification['type']) {
   switch (type) {
     case 'success': return 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z'
     case 'error': return 'M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z'
@@ -13,12 +16,27 @@ function getIcon(type: string) {
   }
 }
 
-function getProgress(n: { duration?: number }) {
-  // Auto-dismiss after 5 seconds
-  if (n.duration === undefined) {
-    return 5000
+function toggleDetail(id: number) {
+  expandedDetails[id] = !expandedDetails[id]
+  if (expandedDetails[id]) pause(id)
+}
+
+async function copyDiagnostics(n: Notification) {
+  const payload = n.detail ? `${n.message}\n${n.detail}` : n.message
+  try {
+    await navigator.clipboard.writeText(payload)
+    copiedId[n.id] = true
+    setTimeout(() => {
+      copiedId[n.id] = false
+    }, 1500)
+  } catch {
+    // ignore clipboard failures in restricted webviews
   }
-  return n.duration
+}
+
+function onActionClick(n: Notification) {
+  n.action?.onClick()
+  remove(n.id)
 }
 </script>
 
@@ -29,34 +47,70 @@ function getProgress(n: { duration?: number }) {
         <div
           v-for="n in notifications"
           :key="n.id"
-          :class="['notification', `notification-${n.type}`]"
+          :class="['notification', `notification-${n.type}`, { 'is-paused': n.paused }]"
           role="alert"
           :aria-live="n.type === 'error' ? 'assertive' : 'polite'"
+          @mouseenter="pause(n.id)"
+          @mouseleave="resume(n.id)"
         >
-          <!-- Progress bar -->
-          <div 
-            class="notification-progress" 
-            :style="{ animationDuration: `${getProgress(n)}ms` }"
+          <div
+            v-if="n.duration > 0"
+            class="notification-progress"
+            :style="{ animationDuration: `${n.duration}ms` }"
           />
-          
-          <!-- Icon -->
-          <svg class="notification-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path :d="getIcon(n.type)" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          
-          <!-- Message -->
-          <span class="notification-message">{{ n.message }}</span>
-          
-          <!-- Close button -->
-          <button
-            class="notification-close"
-            @click="remove(n.id)"
-            aria-label="关闭通知"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/>
+
+          <div class="notification-row">
+            <svg class="notification-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path :d="getIcon(n.type)" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-          </button>
+
+            <div class="notification-content">
+              <div class="notification-title-line">
+                <span class="notification-message">{{ n.message }}</span>
+                <span v-if="n.count > 1" class="notification-count">×{{ n.count }}</span>
+              </div>
+
+              <div v-if="n.action || n.detail" class="notification-actions">
+                <button
+                  v-if="n.action"
+                  type="button"
+                  class="notification-action-btn"
+                  @click="onActionClick(n)"
+                >
+                  {{ n.action.label }}
+                </button>
+                <button
+                  v-if="n.detail"
+                  type="button"
+                  class="notification-meta-btn"
+                  @click="toggleDetail(n.id)"
+                >
+                  {{ expandedDetails[n.id] ? '收起详情' : '查看详情' }}
+                </button>
+                <button
+                  v-if="n.type === 'error'"
+                  type="button"
+                  class="notification-meta-btn"
+                  @click="copyDiagnostics(n)"
+                >
+                  {{ copiedId[n.id] ? '已复制' : '复制错误' }}
+                </button>
+              </div>
+
+              <pre v-if="n.detail && expandedDetails[n.id]" class="notification-detail">{{ n.detail }}</pre>
+            </div>
+
+            <button
+              type="button"
+              class="notification-close"
+              aria-label="关闭通知"
+              @click="remove(n.id)"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M6 18L18 6M6 6l12 12" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
         </div>
       </TransitionGroup>
     </div>
@@ -72,73 +126,77 @@ function getProgress(n: { duration?: number }) {
   display: flex;
   @include flex-column;
   gap: 10px;
-  max-width: 380px;
+  width: min(390px, calc(100vw - 32px));
   pointer-events: none;
 }
 
 .notification {
   position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  padding-left: 18px;
-  border-radius: 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  box-shadow: 
-    0 4px 16px rgba(0, 0, 0, 0.35),
-    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  padding: 12px 12px 13px 16px;
+  border-radius: 12px;
+  background: rgba(20, 24, 35, 0.94);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset;
   pointer-events: auto;
-  font-size: 14px;
+  font-size: 13px;
   color: var(--text-primary);
   overflow: hidden;
 
-  // Left accent border
   &::before {
     content: '';
     position: absolute;
     left: 0;
     top: 0;
     bottom: 0;
-    width: 4px;
+    width: 3px;
+  }
+
+  &.is-paused .notification-progress {
+    animation-play-state: paused;
   }
 
   &.notification-success {
     &::before { background: $success; }
     .notification-icon { color: $success; }
-    .notification-progress { background: linear-gradient(90deg, $success, rgba($success, 0.3)); }
+    .notification-progress { background: linear-gradient(90deg, $success, rgba($success, 0.25)); }
   }
 
   &.notification-error {
     &::before { background: $error; }
     .notification-icon { color: $error; }
-    .notification-progress { background: linear-gradient(90deg, $error, rgba($error, 0.3)); }
+    .notification-progress { background: linear-gradient(90deg, $error, rgba($error, 0.25)); }
   }
 
   &.notification-warning {
     &::before { background: $warning; }
     .notification-icon { color: $warning; }
-    .notification-progress { background: linear-gradient(90deg, $warning, rgba($warning, 0.3)); }
+    .notification-progress { background: linear-gradient(90deg, $warning, rgba($warning, 0.25)); }
   }
 
   &.notification-info {
     &::before { background: $info; }
     .notification-icon { color: $info; }
-    .notification-progress { background: linear-gradient(90deg, $info, rgba($info, 0.3)); }
+    .notification-progress { background: linear-gradient(90deg, $info, rgba($info, 0.25)); }
   }
 }
 
-// Progress bar (auto-dismiss)
+.notification-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
 .notification-progress {
   position: absolute;
   bottom: 0;
   left: 0;
-  height: 3px;
+  height: 2px;
   width: 100%;
   transform-origin: left;
   animation: progress-shrink linear forwards;
-  border-radius: 0 2px 0 0;
 }
 
 @keyframes progress-shrink {
@@ -148,14 +206,89 @@ function getProgress(n: { duration?: number }) {
 
 .notification-icon {
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+
+.notification-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.notification-title-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .notification-message {
   flex: 1;
   word-break: break-word;
-  line-height: 1.4;
+  line-height: 1.45;
+  color: #f1f5f9;
+}
+
+.notification-count {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-family: $font-mono;
+  font-size: 10px;
+  color: #cbd5e1;
+}
+
+.notification-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.notification-action-btn {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(56, 189, 248, 0.28);
+    color: #ffffff;
+  }
+}
+
+.notification-meta-btn {
+  font-size: 11px;
+  color: #94a3b8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+
+  &:hover {
+    color: #e2e8f0;
+  }
+}
+
+.notification-detail {
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(9, 11, 16, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+  font-family: $font-mono;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 140px;
+  overflow-y: auto;
 }
 
 .notification-close {
@@ -163,43 +296,37 @@ function getProgress(n: { duration?: number }) {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 6px;
   background: transparent;
   border: none;
   color: var(--text-muted);
   cursor: pointer;
-  transition: all 150ms ease;
 
   svg {
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
   }
 
   &:hover {
-    background: var(--bg-overlay);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--text-primary);
-  }
-
-  &:active {
-    transform: scale(0.92);
   }
 }
 
-// Transitions
 .notification-enter-active {
-  animation: notification-in 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: notification-in var(--motion-normal) var(--ease-out-expo);
 }
 
 .notification-leave-active {
-  animation: notification-out 0.25s ease forwards;
+  animation: notification-out var(--motion-fast) ease forwards;
 }
 
 @keyframes notification-in {
   from {
     opacity: 0;
-    transform: translateX(100%) scale(0.95);
+    transform: translateX(24px) scale(0.96);
   }
   to {
     opacity: 1;
@@ -211,16 +338,10 @@ function getProgress(n: { duration?: number }) {
   from {
     opacity: 1;
     transform: translateX(0) scale(1);
-    max-height: 100px;
-    margin-bottom: 0;
   }
   to {
     opacity: 0;
-    transform: translateX(50%) scale(0.95);
-    max-height: 0;
-    margin-bottom: -10px;
-    padding-top: 0;
-    padding-bottom: 0;
+    transform: translateX(20px) scale(0.96);
   }
 }
 </style>

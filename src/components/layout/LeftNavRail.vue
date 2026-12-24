@@ -7,6 +7,7 @@ defineProps<{
 
 const emit = defineEmits<{
   (event: 'select', section: NavSection): void
+  (event: 'openShortcuts'): void
 }>()
 </script>
 
@@ -16,7 +17,7 @@ const emit = defineEmits<{
     aria-label="主功能导航"
   >
     <!-- Brand Mark -->
-    <div class="nle-nav-brand" title="VidGlyph · 字映 Pro Studio">
+    <div class="nle-nav-brand" title="VidGlyph · 字映">
       <div class="nle-logo-shell">
         <img src="/logo.svg" alt="VidGlyph" class="nle-logo-img" />
       </div>
@@ -30,7 +31,7 @@ const emit = defineEmits<{
         class="nle-nav-item"
         :class="{ 'is-active': activeSection === 'workspace' }"
         :aria-current="activeSection === 'workspace' ? 'page' : undefined"
-        title="字幕剪辑工作台"
+        title="字幕提取与校对工作台 (⌘1)"
         @click="emit('select', 'workspace')"
       >
         <svg class="nle-nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -43,26 +44,26 @@ const emit = defineEmits<{
         type="button"
         class="nle-nav-item"
         :class="{ 'is-active': activeSection === 'batch' }"
-        title="批量提取流水线"
+        title="批量处理队列 (⌘2)"
         @click="emit('select', 'batch')"
       >
         <svg class="nle-nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
         </svg>
-        <span class="nle-nav-text">流水线</span>
+        <span class="nle-nav-text">批量</span>
       </button>
 
       <button
         type="button"
         class="nle-nav-item"
         :class="{ 'is-active': activeSection === 'projects' }"
-        title="SQLite 工程库"
+        title="本地工程管理 (⌘3)"
         @click="emit('select', 'projects')"
       >
         <svg class="nle-nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
         </svg>
-        <span class="nle-nav-text">工程库</span>
+        <span class="nle-nav-text">工程</span>
       </button>
     </nav>
 
@@ -71,8 +72,20 @@ const emit = defineEmits<{
       <button
         type="button"
         class="nle-nav-item"
+        title="快捷键速查 (⌘/)"
+        @click="emit('openShortcuts')"
+      >
+        <svg class="nle-nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span class="nle-nav-text">快捷键</span>
+      </button>
+
+      <button
+        type="button"
+        class="nle-nav-item"
         :class="{ 'is-active': activeSection === 'settings' }"
-        title="全局设置与安全密钥"
+        title="设置与密钥管理 (⌘,)"
         @click="emit('select', 'settings')"
       >
         <svg class="nle-nav-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -87,7 +100,7 @@ const emit = defineEmits<{
 
 <style lang="scss" scoped>
 .nle-nav-rail {
-  width: 68px;
+  width: 78px;
   flex-shrink: 0;
   height: 100%;
   background: linear-gradient(180deg, #0c0e15 0%, #090b10 100%);
@@ -95,10 +108,11 @@ const emit = defineEmits<{
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 14px 8px;
+  padding: 40px 8px 14px;
   gap: 18px;
   user-select: none;
   z-index: 45;
+  --wails-draggable: drag;
 }
 
 .nle-nav-brand {
@@ -171,6 +185,7 @@ const emit = defineEmits<{
   justify-content: center;
   gap: 5px;
   cursor: pointer;
+  --wails-draggable: no-drag;
   transition: all 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 
   &:hover {

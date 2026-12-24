@@ -37,9 +37,9 @@
         <!-- Body Content & Release Notes -->
         <div class="p-6 space-y-4">
           <div class="space-y-1.5">
-            <h4 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">更新说明 (Release Notes)</h4>
+            <h4 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">更新内容</h4>
             <div class="p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-300 font-mono leading-relaxed max-h-48 overflow-y-auto whitespace-pre-wrap">
-              {{ updateInfo?.notes || '包含最新性能提升、算法响应优化与全平台兼容性修复。' }}
+              {{ updateInfo?.notes || '包含性能提升、体验优化与问题修复。' }}
             </div>
           </div>
         </div>
@@ -59,7 +59,7 @@
             <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24">
               <path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
             </svg>
-            <span>前往下载新版本</span>
+            <span>下载更新</span>
           </button>
         </div>
       </div>

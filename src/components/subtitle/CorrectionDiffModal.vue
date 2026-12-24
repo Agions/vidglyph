@@ -54,8 +54,8 @@ function onBackdropClick(e: MouseEvent) {
             </svg>
           </div>
           <div>
-            <h2 id="diff-modal-title" class="text-sm font-bold text-white">AI 润色文本对比审核</h2>
-            <p class="text-[11px] text-slate-400">共对比 {{ entries.length }} 条，检测到 {{ changedCount }} 处修改</p>
+            <h2 id="diff-modal-title" class="text-sm font-bold text-white">AI 校对对比</h2>
+            <p class="text-[11px] text-slate-400">共对比 {{ entries.length }} 条，发现 {{ changedCount }} 处建议修改</p>
           </div>
         </div>
 
@@ -72,19 +72,19 @@ function onBackdropClick(e: MouseEvent) {
 
       <!-- Action Bar -->
       <div class="px-6 py-2.5 bg-slate-950/40 border-b border-slate-800 flex items-center justify-between text-xs">
-        <span class="text-slate-400">提示：绿色代表 AI 修正建议，红色代表原始识别文本</span>
+        <span class="text-slate-400">绿色为建议修改，红色为原文</span>
         <div class="flex items-center gap-2">
           <button
             class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-semibold shadow transition cursor-pointer"
             @click="emit('applyAll')"
           >
-            全部采纳润色
+            全部采纳
           </button>
           <button
             class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg transition cursor-pointer"
             @click="emit('revertAll')"
           >
-            全部保留原文
+            全部保留
           </button>
         </div>
       </div>

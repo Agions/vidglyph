@@ -14,7 +14,7 @@
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
         </svg>
         <span class="truncate max-w-xs md:max-w-md text-cyan-100 font-semibold tracking-wide" :title="subtitleStore.videoFileName">
-          {{ subtitleStore.videoFileName || '未加载视频源' }}
+          {{ subtitleStore.videoFileName || '未导入视频' }}
         </span>
         <span v-if="subtitleStore.videoWidth > 0" class="text-[10px] text-cyan-300 bg-cyan-950/70 px-1.5 py-0.5 rounded border border-cyan-800/60 font-mono">
           {{ subtitleStore.videoWidth }}×{{ subtitleStore.videoHeight }}
@@ -57,10 +57,10 @@
 
         <div class="nle-dropzone-copy">
           <p class="nle-dropzone-title">
-            拖拽视频文件至此处，或点击浏览本地文件
+            拖入视频文件，或点击选择本地文件
           </p>
           <p class="nle-dropzone-sub">
-            原生硬件解码直出内存管道 · 数据全程留存本地 · 快捷键 <kbd class="nle-kbd">⌘O</kbd>
+            全程本地处理，视频不会上传至云端 · 快捷键 <kbd class="nle-kbd">⌘O</kbd>
           </p>
         </div>
 

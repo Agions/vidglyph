@@ -50,6 +50,9 @@ func (p *PipelineService) SetApp(app *application.App) {
 
 // StartNativePipeline launches a cancellable background extraction pipeline.
 func (p *PipelineService) StartNativePipeline(req NativePipelineRequest) (string, error) {
+	if strings.TrimSpace(req.VideoPath) == "" {
+		return "", fmt.Errorf("视频路径不能为空")
+	}
 	p.mu.Lock()
 	taskID := req.TaskID
 	if taskID == "" {
@@ -62,6 +65,29 @@ func (p *PipelineService) StartNativePipeline(req NativePipelineRequest) (string
 
 	go p.runPipeline(ctx, taskID, req)
 	return taskID, nil
+}
+
+// HasActiveTasks reports whether any extraction pipeline task is currently running.
+func (p *PipelineService) HasActiveTasks() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.tasks) > 0
+}
+
+// CancelAll cancels every currently running extraction task.
+func (p *PipelineService) CancelAll() {
+	p.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(p.tasks))
+	for id, cancel := range p.tasks {
+		cancels = append(cancels, cancel)
+		delete(p.tasks, id)
+	}
+	p.mu.Unlock()
+	for _, cancel := range cancels {
+		if cancel != nil {
+			cancel()
+		}
+	}
 }
 
 // CancelNativePipeline cancels an active extraction task.
@@ -277,7 +303,10 @@ func (p *PipelineService) processPNGStream(
 					}
 					continue
 				}
-				text, _ := engine.Recognize(ctx, job.pngBytes, req.Language)
+				text, ocrErr := engine.Recognize(ctx, job.pngBytes, req.Language)
+				if ocrErr != nil && ctx.Err() == nil {
+					slog.Warn("pipeline_ocr_frame_error", "task_id", taskID, "seq", job.seq, "error", ocrErr)
+				}
 				results <- ocrFrameResult{
 					seq:         job.seq,
 					currentTime: job.currentTime,

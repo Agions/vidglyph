@@ -1,15 +1,32 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { NativeBridge } from '@/services/nativeBridge'
 import { useSubtitleStore } from '@/stores'
 import { formatTimecode } from '@/utils/subtitle-format'
 import { getConfidenceLevel } from '@/utils/confidence'
 
+type DragMode = 'scrub' | 'move' | 'resize-start' | 'resize-end'
+
+interface DragState {
+  mode: DragMode
+  subtitleId: string | null
+  initialClientX: number
+  initialStartMs: number
+  initialEndMs: number
+  historyRecorded: boolean
+}
+
 const subtitleStore = useSubtitleStore()
-const timelineRef = ref<HTMLDivElement | null>(null)
+const viewportRef = ref<HTMLDivElement | null>(null)
+const canvasRef = ref<HTMLDivElement | null>(null)
 const hoveredSubtitle = ref<string | null>(null)
+const zoom = ref(1)
+const snapLinePercent = ref<number | null>(null)
+const dragTooltip = ref<{ text: string; percent: number } | null>(null)
+const dragState = ref<DragState | null>(null)
 
 const duration = computed(() => Math.max(1, subtitleStore.videoDuration || 100))
+const durationMs = computed(() => duration.value * 1000)
 const currentTime = computed(() => subtitleStore.currentTime || 0)
 
 const playheadPercent = computed(() => {
@@ -17,11 +34,16 @@ const playheadPercent = computed(() => {
 })
 
 const rulerTicks = computed(() => {
-  const fractions = [0, 0.25, 0.5, 0.75, 1]
-  return fractions.map((f) => ({
-    percent: f * 100,
-    label: formatTimecode(f * duration.value * 1000).split('.')[0],
-  }))
+  const steps = Math.max(4, Math.min(20, Math.round(4 * zoom.value)))
+  const ticks: Array<{ percent: number; label: string }> = []
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps
+    ticks.push({
+      percent: f * 100,
+      label: formatTimecode(f * durationMs.value).split('.')[0],
+    })
+  }
+  return ticks
 })
 
 const audioPeaks = ref<number[]>([])
@@ -34,7 +56,7 @@ watch(
       return
     }
     try {
-      audioPeaks.value = await NativeBridge.extractAudioWaveform(path, 140)
+      audioPeaks.value = await NativeBridge.extractAudioWaveform(path, 160)
     } catch {
       audioPeaks.value = []
     }
@@ -43,7 +65,7 @@ watch(
 )
 
 const waveformBars = computed(() => {
-  const count = 140
+  const count = 160
   const peaks = audioPeaks.value
   const bars: { height: number; percent: number }[] = []
   for (let i = 0; i < count; i++) {
@@ -61,46 +83,213 @@ function getBlockStyle(startTimeMs: number, endTimeMs: number) {
   const startSec = startTimeMs / 1000
   const endSec = endTimeMs / 1000
   const left = (startSec / duration.value) * 100
-  const width = Math.max(0.8, ((endSec - startSec) / duration.value) * 100)
+  const width = Math.max(0.6, ((endSec - startSec) / duration.value) * 100)
 
   return {
     left: `${Math.min(99.5, Math.max(0, left))}%`,
-    width: `${Math.min(100 - left, width)}%`,
+    width: `${Math.min(100 - Math.max(0, left), width)}%`,
   }
 }
 
-function getBlockClass(startTimeMs: number, endTimeMs: number, confidence: number) {
+function getBlockClass(id: string, startTimeMs: number, endTimeMs: number, confidence: number) {
   const isCurrent = currentTime.value * 1000 >= startTimeMs && currentTime.value * 1000 <= endTimeMs
+  const isSelected = subtitleStore.selectedSubtitleId === id
   const level = getConfidenceLevel(confidence)
 
-  if (isCurrent) {
-    return 'nle-cue-block is-current'
-  }
-  if (level === 'low') {
-    return 'nle-cue-block is-low'
-  }
-  return 'nle-cue-block is-normal'
+  return [
+    'nle-cue-block',
+    isCurrent ? 'is-current' : level === 'low' ? 'is-low' : 'is-normal',
+    isSelected ? 'is-selected' : '',
+    dragState.value?.subtitleId === id ? 'is-dragging' : '',
+  ]
 }
 
-function onTimelineClick(event: MouseEvent) {
-  if (!timelineRef.value || duration.value <= 0) return
-  const rect = timelineRef.value.getBoundingClientRect()
-  const clickX = Math.max(0, Math.min(rect.width, event.clientX - rect.left))
-  const targetTime = (clickX / rect.width) * duration.value
-  subtitleStore.currentTime = Number(targetTime.toFixed(2))
+function clientXToTimeSec(clientX: number): number {
+  const el = canvasRef.value
+  if (!el || duration.value <= 0) return 0
+  const rect = el.getBoundingClientRect()
+  const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)))
+  return ratio * duration.value
 }
 
-function onSelectSubtitle(startTimeMs: number) {
-  subtitleStore.currentTime = Number((startTimeMs / 1000).toFixed(2))
+function findSnapMs(candidateMs: number, ignoreId: string | null): { ms: number; snapped: boolean } {
+  const el = canvasRef.value
+  const pxPerMs = el ? el.getBoundingClientRect().width / Math.max(1, durationMs.value) : 0
+  const thresholdMs = pxPerMs > 0 ? 7 / pxPerMs : 120
+
+  const targets: number[] = [currentTime.value * 1000]
+  for (const sub of subtitleStore.subtitles) {
+    if (sub.id === ignoreId) continue
+    targets.push(sub.startTime, sub.endTime)
+  }
+
+  let best = candidateMs
+  let bestDist = thresholdMs + 1
+  for (const t of targets) {
+    const d = Math.abs(t - candidateMs)
+    if (d <= thresholdMs && d < bestDist) {
+      bestDist = d
+      best = t
+    }
+  }
+  return { ms: best, snapped: bestDist <= thresholdMs }
+}
+
+function updatePlayheadFromClientX(clientX: number) {
+  const nextSec = clientXToTimeSec(clientX)
+  subtitleStore.currentTime = Number(nextSec.toFixed(2))
+}
+
+function startPointerDrag(state: DragState) {
+  dragState.value = state
+  window.addEventListener('pointermove', onWindowPointerMove)
+  window.addEventListener('pointerup', onWindowPointerUp)
+  window.addEventListener('pointercancel', onWindowPointerUp)
+}
+
+function stopPointerDrag() {
+  window.removeEventListener('pointermove', onWindowPointerMove)
+  window.removeEventListener('pointerup', onWindowPointerUp)
+  window.removeEventListener('pointercancel', onWindowPointerUp)
+  dragState.value = null
+  snapLinePercent.value = null
+  dragTooltip.value = null
+}
+
+function onWindowPointerMove(event: MouseEvent) {
+  const state = dragState.value
+  if (!state) return
+
+  if (state.mode === 'scrub') {
+    updatePlayheadFromClientX(event.clientX)
+    dragTooltip.value = {
+      text: formatTimecode(subtitleStore.currentTime * 1000),
+      percent: playheadPercent.value,
+    }
+    return
+  }
+
+  const el = canvasRef.value
+  if (!el || !state.subtitleId) return
+  const width = Math.max(1, el.getBoundingClientRect().width)
+  const deltaPx = event.clientX - state.initialClientX
+  if (!state.historyRecorded && Math.abs(deltaPx) < 3) return
+
+  if (!state.historyRecorded) {
+    subtitleStore.recordHistorySnapshot()
+    state.historyRecorded = true
+  }
+
+  const deltaMs = (deltaPx / width) * durationMs.value
+  const spanMs = Math.max(100, state.initialEndMs - state.initialStartMs)
+
+  if (state.mode === 'move') {
+    const rawStart = Math.max(0, Math.min(durationMs.value - spanMs, state.initialStartMs + deltaMs))
+    const snapStart = findSnapMs(rawStart, state.subtitleId)
+    const snapEnd = findSnapMs(rawStart + spanMs, state.subtitleId)
+    let nextStart = rawStart
+    if (snapStart.snapped) {
+      nextStart = snapStart.ms
+      snapLinePercent.value = (nextStart / durationMs.value) * 100
+    } else if (snapEnd.snapped) {
+      nextStart = Math.max(0, snapEnd.ms - spanMs)
+      snapLinePercent.value = (snapEnd.ms / durationMs.value) * 100
+    } else {
+      snapLinePercent.value = null
+    }
+    const nextEnd = Math.min(durationMs.value, nextStart + spanMs)
+    subtitleStore.updateSubtitleTiming(state.subtitleId, nextStart, nextEnd, false)
+    dragTooltip.value = {
+      text: `${formatTimecode(nextStart)} → ${formatTimecode(nextEnd)}`,
+      percent: (nextStart / durationMs.value) * 100,
+    }
+    return
+  }
+
+  if (state.mode === 'resize-start') {
+    const maxStart = state.initialEndMs - 150
+    const rawStart = Math.max(0, Math.min(maxStart, state.initialStartMs + deltaMs))
+    const snap = findSnapMs(rawStart, state.subtitleId)
+    const nextStart = snap.snapped ? Math.min(maxStart, snap.ms) : rawStart
+    snapLinePercent.value = snap.snapped ? (nextStart / durationMs.value) * 100 : null
+    subtitleStore.updateSubtitleTiming(state.subtitleId, nextStart, state.initialEndMs, false)
+    dragTooltip.value = {
+      text: formatTimecode(nextStart),
+      percent: (nextStart / durationMs.value) * 100,
+    }
+    return
+  }
+
+  if (state.mode === 'resize-end') {
+    const minEnd = state.initialStartMs + 150
+    const rawEnd = Math.min(durationMs.value, Math.max(minEnd, state.initialEndMs + deltaMs))
+    const snap = findSnapMs(rawEnd, state.subtitleId)
+    const nextEnd = snap.snapped ? Math.max(minEnd, snap.ms) : rawEnd
+    snapLinePercent.value = snap.snapped ? (nextEnd / durationMs.value) * 100 : null
+    subtitleStore.updateSubtitleTiming(state.subtitleId, state.initialStartMs, nextEnd, false)
+    dragTooltip.value = {
+      text: formatTimecode(nextEnd),
+      percent: (nextEnd / durationMs.value) * 100,
+    }
+  }
+}
+
+function onWindowPointerUp() {
+  stopPointerDrag()
+}
+
+function onCanvasPointerDown(event: MouseEvent) {
+  if (event.button !== 0) return
+  updatePlayheadFromClientX(event.clientX)
+  startPointerDrag({
+    mode: 'scrub',
+    subtitleId: null,
+    initialClientX: event.clientX,
+    initialStartMs: 0,
+    initialEndMs: 0,
+    historyRecorded: true,
+  })
+}
+
+function onCuePointerDown(event: MouseEvent, mode: DragMode, id: string, startMs: number, endMs: number) {
+  if (event.button !== 0) return
+  event.stopPropagation()
+  subtitleStore.selectedSubtitleId = id
+  subtitleStore.currentTime = Number((startMs / 1000).toFixed(2))
+  startPointerDrag({
+    mode,
+    subtitleId: id,
+    initialClientX: event.clientX,
+    initialStartMs: startMs,
+    initialEndMs: endMs,
+    historyRecorded: false,
+  })
+}
+
+function setZoom(next: number) {
+  zoom.value = Math.max(1, Math.min(8, Number(next.toFixed(1))))
 }
 
 function onTimelineWheel(event: WheelEvent) {
+  if (event.ctrlKey || event.metaKey) {
+    event.preventDefault()
+    const step = event.deltaY < 0 ? 0.5 : -0.5
+    setZoom(zoom.value + step)
+    return
+  }
+  if (zoom.value > 1 && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+    return
+  }
   if (duration.value <= 0) return
   event.preventDefault()
   const delta = event.deltaY > 0 ? 0.5 : -0.5
   const nextTime = Math.min(duration.value, Math.max(0, subtitleStore.currentTime + delta))
   subtitleStore.currentTime = Number(nextTime.toFixed(2))
 }
+
+onUnmounted(() => {
+  stopPointerDrag()
+})
 </script>
 
 <template>
@@ -109,20 +298,41 @@ function onTimelineWheel(event: WheelEvent) {
     <div class="nle-timeline-meta">
       <div class="nle-meta-left">
         <span class="nle-meta-dot"></span>
-        <span class="nle-meta-title">多轨时间轴</span>
+        <span class="nle-meta-title">时间轴</span>
         <span class="nle-meta-sep">|</span>
-        <span class="nle-meta-count">{{ subtitleStore.subtitles.length }} 轨字幕</span>
+        <span class="nle-meta-count">{{ subtitleStore.subtitles.length }} 条字幕</span>
       </div>
 
-      <span v-if="hoveredSubtitle" class="nle-hover-preview">
+      <span v-if="hoveredSubtitle && !dragTooltip" class="nle-hover-preview">
         {{ hoveredSubtitle }}
       </span>
-
-      <span class="nle-meta-timecode">
-        <span class="text-cyan-400 font-semibold">{{ formatTimecode(currentTime * 1000) }}</span>
-        <span class="text-slate-600 mx-1">/</span>
-        <span>{{ formatTimecode(duration * 1000) }}</span>
+      <span v-else-if="dragTooltip" class="nle-hover-preview is-drag">
+        {{ dragTooltip.text }}
       </span>
+
+      <div class="nle-meta-right">
+        <div class="nle-zoom-control" title="时间轴水平缩放（或按住 ⌘/Ctrl + 滚轮）">
+          <button type="button" class="nle-zoom-btn" aria-label="缩小时间轴" @click="setZoom(zoom - 0.5)">−</button>
+          <input
+            type="range"
+            min="1"
+            max="8"
+            step="0.5"
+            :value="zoom"
+            class="nle-zoom-slider"
+            aria-label="时间轴缩放倍率"
+            @input="setZoom(Number(($event.target as HTMLInputElement).value))"
+          />
+          <button type="button" class="nle-zoom-btn" aria-label="放大时间轴" @click="setZoom(zoom + 0.5)">+</button>
+          <span class="nle-zoom-label">{{ zoom.toFixed(1) }}×</span>
+        </div>
+
+        <span class="nle-meta-timecode">
+          <span class="text-cyan-400 font-semibold">{{ formatTimecode(currentTime * 1000) }}</span>
+          <span class="text-slate-600 mx-1">/</span>
+          <span>{{ formatTimecode(durationMs) }}</span>
+        </span>
+      </div>
     </div>
 
     <!-- Dual-Track NLE Grid -->
@@ -132,7 +342,7 @@ function onTimelineWheel(event: WheelEvent) {
         <div class="nle-track-label-spacer"></div>
         <div class="nle-track-label">
           <span class="nle-track-tag is-audio">A1</span>
-          <span>Audio</span>
+          <span>音频轨</span>
         </div>
         <div class="nle-track-label">
           <span class="nle-track-tag is-sub">S1</span>
@@ -140,61 +350,82 @@ function onTimelineWheel(event: WheelEvent) {
         </div>
       </div>
 
-      <!-- Interactive Tracks Area -->
-      <div
-        ref="timelineRef"
-        class="nle-tracks-canvas"
-        @click="onTimelineClick"
-        @wheel.prevent="onTimelineWheel"
-      >
-        <!-- Time Ruler -->
-        <div class="nle-ruler">
-          <div
-            v-for="tick in rulerTicks"
-            :key="tick.percent"
-            class="nle-ruler-tick"
-            :style="{ left: `${tick.percent}%` }"
-          >
-            <span class="nle-ruler-label">{{ tick.label }}</span>
-          </div>
-        </div>
-
-        <!-- A1 Audio Waveform Track -->
-        <div class="nle-track-row is-audio">
-          <div class="nle-waveform-bars">
-            <div
-              v-for="(bar, idx) in waveformBars"
-              :key="idx"
-              class="nle-wave-bar"
-              :class="{ 'is-played': bar.percent <= playheadPercent }"
-              :style="{ height: `${bar.height}%` }"
-            ></div>
-          </div>
-        </div>
-
-        <!-- S1 Subtitles Cue Track -->
-        <div class="nle-track-row is-subtitles">
-          <div
-            v-for="sub in subtitleStore.subtitles"
-            :key="sub.id"
-            :style="getBlockStyle(sub.startTime, sub.endTime)"
-            :class="getBlockClass(sub.startTime, sub.endTime, sub.confidence)"
-            :title="`[${formatTimecode(sub.startTime)}] (${Math.round(sub.confidence * 100)}%) ${sub.text}`"
-            @mouseenter="hoveredSubtitle = sub.text"
-            @mouseleave="hoveredSubtitle = null"
-            @click.stop="onSelectSubtitle(sub.startTime)"
-          >
-            <span class="truncate pointer-events-none">{{ sub.text }}</span>
-          </div>
-        </div>
-
-        <!-- Cyan Vertical Playhead Needle -->
+      <!-- Scrollable Viewport for Zoomed Tracks -->
+      <div ref="viewportRef" class="nle-tracks-viewport" @wheel="onTimelineWheel">
+        <!-- Interactive Tracks Area -->
         <div
-          class="nle-playhead"
-          :style="{ left: `${playheadPercent}%` }"
+          ref="canvasRef"
+          class="nle-tracks-canvas"
+          :class="{ 'is-scrubbing': dragState?.mode === 'scrub' }"
+          :style="{ width: `${zoom * 100}%` }"
+          @pointerdown="onCanvasPointerDown"
         >
-          <div class="nle-playhead-cap"></div>
-          <div class="nle-playhead-line"></div>
+          <!-- Time Ruler -->
+          <div class="nle-ruler">
+            <div
+              v-for="tick in rulerTicks"
+              :key="tick.percent"
+              class="nle-ruler-tick"
+              :style="{ left: `${tick.percent}%` }"
+            >
+              <span class="nle-ruler-label">{{ tick.label }}</span>
+            </div>
+          </div>
+
+          <!-- A1 Audio Waveform Track -->
+          <div class="nle-track-row is-audio">
+            <div class="nle-waveform-bars">
+              <div
+                v-for="(bar, idx) in waveformBars"
+                :key="idx"
+                class="nle-wave-bar"
+                :class="{ 'is-played': bar.percent <= playheadPercent }"
+                :style="{ height: `${bar.height}%` }"
+              ></div>
+            </div>
+          </div>
+
+          <!-- S1 Subtitles Cue Track -->
+          <div class="nle-track-row is-subtitles">
+            <div
+              v-for="sub in subtitleStore.subtitles"
+              :key="sub.id"
+              :style="getBlockStyle(sub.startTime, sub.endTime)"
+              :class="getBlockClass(sub.id, sub.startTime, sub.endTime, sub.confidence)"
+              :title="`[${formatTimecode(sub.startTime)} → ${formatTimecode(sub.endTime)}] ${sub.text}（拖拽移动，拖拽左右边缘微调）`"
+              @mouseenter="hoveredSubtitle = sub.text"
+              @mouseleave="hoveredSubtitle = null"
+              @pointerdown="onCuePointerDown($event, 'move', sub.id, sub.startTime, sub.endTime)"
+            >
+              <span
+                class="nle-cue-handle is-left"
+                title="拖拽调整开始时间"
+                @pointerdown="onCuePointerDown($event, 'resize-start', sub.id, sub.startTime, sub.endTime)"
+              />
+              <span class="truncate pointer-events-none">{{ sub.text }}</span>
+              <span
+                class="nle-cue-handle is-right"
+                title="拖拽调整结束时间"
+                @pointerdown="onCuePointerDown($event, 'resize-end', sub.id, sub.startTime, sub.endTime)"
+              />
+            </div>
+          </div>
+
+          <!-- Snap Guide Line -->
+          <div
+            v-if="snapLinePercent !== null"
+            class="nle-snap-line"
+            :style="{ left: `${snapLinePercent}%` }"
+          />
+
+          <!-- Cyan Vertical Playhead Needle -->
+          <div
+            class="nle-playhead"
+            :style="{ left: `${playheadPercent}%` }"
+          >
+            <div class="nle-playhead-cap"></div>
+            <div class="nle-playhead-line"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -213,15 +444,17 @@ function onTimelineWheel(event: WheelEvent) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   font-size: 11px;
   font-family: $font-mono;
   color: $text-muted;
 }
 
-.nle-meta-left {
+.nle-meta-left,
+.nle-meta-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .nle-meta-dot {
@@ -251,6 +484,57 @@ function onTimelineWheel(event: WheelEvent) {
   border: 1px solid rgba(6, 182, 212, 0.35);
   padding: 1px 8px;
   border-radius: 4px;
+
+  &.is-drag {
+    font-family: $font-mono;
+    color: #fde68a;
+    border-color: rgba(251, 191, 36, 0.45);
+  }
+}
+
+.nle-zoom-control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.nle-zoom-btn {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: $text-secondary;
+  font-size: 12px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+  }
+}
+
+.nle-zoom-slider {
+  width: 58px;
+  height: 3px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.nle-zoom-label {
+  min-width: 28px;
+  text-align: right;
+  font-size: 10px;
+  color: #94a3b8;
 }
 
 .nle-tracks-shell {
@@ -311,12 +595,23 @@ function onTimelineWheel(event: WheelEvent) {
   }
 }
 
-.nle-tracks-canvas {
-  position: relative;
+.nle-tracks-viewport {
   flex: 1;
   min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  @include custom-scrollbar(6px);
+}
+
+.nle-tracks-canvas {
+  position: relative;
+  min-width: 100%;
   background: #0a0c12;
   cursor: pointer;
+
+  &.is-scrubbing {
+    cursor: ew-resize;
+  }
 }
 
 .nle-ruler {
@@ -375,7 +670,7 @@ function onTimelineWheel(event: WheelEvent) {
   width: 2px;
   border-radius: 2px;
   background: linear-gradient(180deg, rgba(148, 163, 184, 0.42), rgba(100, 116, 139, 0.22));
-  transition: background $duration-fast ease;
+  transition: background var(--motion-fast) ease;
 
   &.is-played {
     background: linear-gradient(180deg, #38bdf8, #818cf8);
@@ -387,13 +682,23 @@ function onTimelineWheel(event: WheelEvent) {
   top: 4px;
   bottom: 4px;
   border-radius: 4px;
-  padding: 0 6px;
+  padding: 0 7px;
   display: flex;
   align-items: center;
   font-size: 10px;
   color: $text-primary;
-  cursor: pointer;
-  transition: border-color $duration-fast ease, background $duration-fast ease;
+  cursor: grab;
+  transition: border-color var(--motion-fast) ease, background var(--motion-fast) ease;
+
+  &.is-dragging {
+    cursor: grabbing;
+    z-index: 25;
+    box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.7), 0 4px 14px rgba(0, 0, 0, 0.5);
+  }
+
+  &.is-selected {
+    box-shadow: 0 0 0 1px #38bdf8;
+  }
 
   &.is-normal {
     background: rgba(6, 182, 212, 0.22);
@@ -419,6 +724,40 @@ function onTimelineWheel(event: WheelEvent) {
     border: 1px solid #34d399;
     z-index: 20;
   }
+}
+
+.nle-cue-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  cursor: ew-resize;
+  z-index: 2;
+
+  &.is-left {
+    left: 0;
+    border-radius: 4px 0 0 4px;
+  }
+
+  &.is-right {
+    right: 0;
+    border-radius: 0 4px 4px 0;
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+}
+
+.nle-snap-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #fbbf24;
+  box-shadow: 0 0 6px rgba(251, 191, 36, 0.8);
+  pointer-events: none;
+  z-index: 28;
 }
 
 .nle-playhead {
